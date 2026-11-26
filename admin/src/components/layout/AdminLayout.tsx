@@ -1,7 +1,6 @@
-import React, { type ReactNode, useState, useEffect } from 'react';
+import React, { useEffect, useState, type ReactNode } from 'react';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
-import { CommandPalette } from '../command/CommandPalette';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -10,7 +9,7 @@ interface AdminLayoutProps {
 export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const toggleMobileMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
+  const toggleMobileMenu = () => setIsMobileMenuOpen((prev) => !prev);
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
 
   useEffect(() => {
@@ -25,9 +24,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
 
   return (
     <div className="app-container">
-      <div className="bg-grid"></div>
-      <CommandPalette />
-      
       <Sidebar isOpen={isMobileMenuOpen} onClose={closeMobileMenu} />
       <div className="main-wrapper">
         <TopBar onMenuClick={toggleMobileMenu} />

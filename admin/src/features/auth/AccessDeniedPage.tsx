@@ -1,19 +1,21 @@
 import React from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { logout } from './authService';
 
 export const AccessDeniedPage: React.FC = () => {
   return (
-    <div className="login-cinematic">
-      <div className="bg-grid"></div>
-      <div className="login-ui-layer">
-        <div className="login-center-box">
-          <h1 className="login-title" style={{ fontSize: 32, color: 'var(--danger)' }}>ACCESS DENIED</h1>
-          <div className="login-subtitle">UNAUTHORIZED PERSONNEL</div>
-          <p style={{ color: 'var(--text-muted)', marginBottom: 32, fontFamily: 'var(--font-mono)', maxWidth: 400 }}>
-            Your clearance level does not permit access to the Civic Intelligence Command Center.
-          </p>
-          <button onClick={logout} className="enter-btn" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>
-            TERMINATE SESSION
+    <div className="auth-page">
+      <div className="auth-card">
+        <div className="auth-logo danger" aria-hidden="true">
+          <ShieldAlert size={28} />
+        </div>
+        <h1 className="auth-title">Access Denied</h1>
+        <p className="auth-subtitle">
+          Your account does not have Administrator permissions to access the CivicPulse Admin Panel.
+        </p>
+        <div className="auth-actions">
+          <button type="button" onClick={logout} className="auth-btn-danger">
+            Sign Out
           </button>
         </div>
       </div>

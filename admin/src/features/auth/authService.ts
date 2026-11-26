@@ -12,6 +12,8 @@ export interface TokenResponse {
   expires_in: number;
 }
 
+const DEV_PREVIEW_KEY = 'admin_dev_preview';
+
 const getOidcConfiguration = async (): Promise<OidcConfiguration> => {
   return {
     authorization_endpoint: `${env.backendBaseUrl}/oauth2/authorize`,
@@ -22,7 +24,7 @@ const getOidcConfiguration = async (): Promise<OidcConfiguration> => {
 const generateRandomString = (length: number) => {
   const array = new Uint8Array(length);
   window.crypto.getRandomValues(array);
-  return Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('');
+  return Array.from(array, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
 const generateCodeChallenge = async (codeVerifier: string) => {
@@ -37,6 +39,7 @@ const generateCodeChallenge = async (codeVerifier: string) => {
 };
 
 export const startLogin = async () => {
+  sessionStorage.removeItem(DEV_PREVIEW_KEY);
   const config = await getOidcConfiguration();
   const state = generateRandomString(16);
   const codeVerifier = generateRandomString(32);
@@ -88,10 +91,8 @@ export const handleCallback = async (code: string, state: string) => {
   }
 
   const tokenData: TokenResponse = await res.json();
-  
-  // Storing in memory/sessionStorage. For real production, in-memory is better, but requires silent refresh.
-  // Using localStorage for simplicity in this demo, but typically in-memory + refresh token in httpOnly cookie is best.
-  // Given backend is completely separate and we can't easily do cookies, we use localStorage/sessionStorage.
+
+  sessionStorage.removeItem(DEV_PREVIEW_KEY);
   sessionStorage.setItem('access_token', tokenData.access_token);
   if (tokenData.refresh_token) {
     localStorage.setItem('refresh_token', tokenData.refresh_token);
@@ -100,7 +101,16 @@ export const handleCallback = async (code: string, state: string) => {
   return tokenData;
 };
 
+export const isDevPreviewActive = () =>
+  import.meta.env.DEV && sessionStorage.getItem(DEV_PREVIEW_KEY) === 'true';
+
+export const enableDevPreview = () => {
+  if (!import.meta.env.DEV) return;
+  sessionStorage.setItem(DEV_PREVIEW_KEY, 'true');
+};
+
 export const logout = () => {
+  sessionStorage.removeItem(DEV_PREVIEW_KEY);
   sessionStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');
   window.location.replace('/login');
@@ -108,13 +118,21 @@ export const logout = () => {
 
 export const getAccessToken = () => sessionStorage.getItem('access_token');
 
+export const isAuthenticated = () => Boolean(getAccessToken()) || isDevPreviewActive();
+
 export const decodeJwt = (token: string) => {
   try {
     const base64Url = token.split('.')[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function(c) {
-      return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-    }).join(''));
+    const jsonPayload = decodeURIComponent(
+      window
+        .atob(base64)
+        .split('')
+        .map(function (c) {
+          return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        })
+        .join('')
+    );
     return JSON.parse(jsonPayload);
   } catch {
     return null;
@@ -123,8 +141,16 @@ export const decodeJwt = (token: string) => {
 
 export const getUser = () => {
   const token = getAccessToken();
-  if (!token) return null;
-  return decodeJwt(token);
+  if (token) {
+    return decodeJwt(token);
+  }
+  if (isDevPreviewActive()) {
+    return {
+      fullName: 'Preview Admin',
+      roles: ['ADMIN'],
+    };
+  }
+  return null;
 };
 
 export const hasRole = (role: string) => {

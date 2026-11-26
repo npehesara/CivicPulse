@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
-import { getAccessToken, hasRole } from './authService';
+import { hasRole, isAuthenticated } from './authService';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -8,9 +8,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requireAdmin = false }) => {
-  const token = getAccessToken();
-
-  if (!token) {
+  if (!isAuthenticated()) {
     return <Navigate to="/login" replace />;
   }
 
