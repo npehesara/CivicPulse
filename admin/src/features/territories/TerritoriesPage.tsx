@@ -130,7 +130,9 @@ export const TerritoriesPage: React.FC = () => {
     return territories.filter((t) => t.parentTerritoryId === territoryId).length;
   };
 
-  const districtCount = territories.length - provinces.length;
+  const districtCount = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() === 'DISTRICT'
+  ).length;
 
   return (
     <div>
@@ -395,6 +397,9 @@ export const TerritoriesPage: React.FC = () => {
           initialTerritory={editingTerritory}
           provinces={provinces}
           defaultParentProvinceId={defaultParentProvinceId}
+          childDistrictCount={
+            editingTerritory ? getChildCount(editingTerritory.territoryId) : 0
+          }
           onSubmit={handleFormSubmit}
           onClose={() => {
             setIsFormOpen(false);

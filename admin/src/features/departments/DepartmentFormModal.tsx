@@ -170,12 +170,27 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
                 disabled={submitting}
               >
                 <option value="">No Territory Assigned</option>
-                {territories.map((t) => (
-                  <option key={t.territoryId} value={String(t.territoryId)}>
-                    {t.territoryName}
-                    {t.parentTerritoryName ? ` (${t.parentTerritoryName})` : ''}
-                  </option>
-                ))}
+                {territories
+                  .filter((t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE')
+                  .map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                      {t.parentTerritoryName ? ` (${t.parentTerritoryName})` : ''}
+                    </option>
+                  ))}
+                {territories.some(
+                  (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+                ) && (
+                  <optgroup label="Provinces">
+                    {territories
+                      .filter((t) => (t.territoryType || '').toUpperCase() === 'PROVINCE')
+                      .map((t) => (
+                        <option key={t.territoryId} value={String(t.territoryId)}>
+                          {t.territoryName}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 

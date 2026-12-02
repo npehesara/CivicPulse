@@ -1,15 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, Search } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, Search, X } from 'lucide-react';
 import { getAccessToken, isDevPreviewActive } from '../auth/authService';
 import { ComplaintDetailModal } from './ComplaintDetailModal';
-import { fetchComplaintFilterOptions, fetchComplaints } from './complaintsService';
+import {
+  fetchComplaintById,
+  fetchComplaintFilterOptions,
+  fetchComplaints,
+  fetchStatuses,
+} from './complaintsService';
 import type {
   CategoryOption,
+  ComplaintSeverity,
   ComplaintVisibility,
   IssueItem,
   StatusOption,
   TerritoryOption,
 } from '../../types/complaints';
+import type { DepartmentItem } from '../../types/departments';
 
 const formatShortDate = (value: string) => {
   const date = new Date(value);
@@ -29,6 +37,10 @@ const getStatusBadgeClass = (statusName: string | null) => {
 };
 
 export const ComplaintsPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialStatusId = searchParams.get('statusId') || '';
+  const requestedIssueIdParam = searchParams.get('issueId');
+
   const [issues, setIssues] = useState<IssueItem[]>([]);
   const [totalElements, setTotalElements] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -37,17 +49,21 @@ export const ComplaintsPage: React.FC = () => {
   const [territories, setTerritories] = useState<TerritoryOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [statuses, setStatuses] = useState<StatusOption[]>([]);
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
 
   const [keywordInput, setKeywordInput] = useState('');
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [territoryId, setTerritoryId] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [statusId, setStatusId] = useState('');
+  const [statusId, setStatusId] = useState(initialStatusId);
+  const [departmentId, setDepartmentId] = useState('');
+  const [severity, setSeverity] = useState<'' | ComplaintSeverity>('');
   const [visibility, setVisibility] = useState<'' | ComplaintVisibility>('');
   const [reloadCount, setReloadCount] = useState(0);
 
   const [loadedQueryKey, setLoadedQueryKey] = useState('');
   const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [selectedIssue, setSelectedIssue] = useState<IssueItem | null>(null);
 
   const isPreviewMode = !getAccessToken() && isDevPreviewActive();
@@ -57,6 +73,8 @@ export const ComplaintsPage: React.FC = () => {
     territoryId,
     categoryId,
     statusId,
+    departmentId,
+    severity,
     visibility,
     page,
     reloadCount,
@@ -65,8 +83,12 @@ export const ComplaintsPage: React.FC = () => {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedKeyword(keywordInput);
-      setPage(0);
+      setDebouncedKeyword((prev) => {
+        if (prev !== keywordInput) {
+          setPage(0);
+        }
+        return keywordInput;
+      });
     }, 300);
     return () => window.clearTimeout(timer);
   }, [keywordInput]);
@@ -79,15 +101,41 @@ export const ComplaintsPage: React.FC = () => {
         setTerritories(options.territories);
         setCategories(options.categories);
         setStatuses(options.statuses);
+        setDepartments(options.departments);
       })
       .catch(() => {
-        // Filter dropdown options failed to load; page still works without crashing
+        // Filter dropdown options failed to load; table still works without crashing
       });
 
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!requestedIssueIdParam) return;
+    const parsedId = Number(requestedIssueIdParam);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) return;
+
+    let cancelled = false;
+    fetchComplaintById(parsedId)
+      .then((found) => {
+        if (!cancelled) {
+          setSelectedIssue(found);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : 'Unable to open requested complaint.'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedIssueIdParam]);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,6 +145,8 @@ export const ComplaintsPage: React.FC = () => {
       territoryId,
       categoryId,
       statusId,
+      departmentId,
+      severity,
       visibility,
       page,
       size: 10,
@@ -121,7 +171,36 @@ export const ComplaintsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [debouncedKeyword, territoryId, categoryId, statusId, visibility, page, currentQueryKey]);
+  }, [
+    debouncedKeyword,
+    territoryId,
+    categoryId,
+    statusId,
+    departmentId,
+    severity,
+    visibility,
+    page,
+    currentQueryKey,
+  ]);
+
+  const refreshStatuses = async (): Promise<StatusOption[]> => {
+    try {
+      const latest = await fetchStatuses();
+      setStatuses(latest);
+      return latest;
+    } catch {
+      return statuses;
+    }
+  };
+
+  const handleCloseModal = () => {
+    setSelectedIssue(null);
+    if (searchParams.has('issueId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('issueId');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const handleResetFilters = () => {
     setKeywordInput('');
@@ -129,8 +208,13 @@ export const ComplaintsPage: React.FC = () => {
     setTerritoryId('');
     setCategoryId('');
     setStatusId('');
+    setDepartmentId('');
+    setSeverity('');
     setVisibility('');
     setPage(0);
+    if (searchParams.toString()) {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   const hasActiveFilters =
@@ -138,7 +222,16 @@ export const ComplaintsPage: React.FC = () => {
     Boolean(territoryId) ||
     Boolean(categoryId) ||
     Boolean(statusId) ||
+    Boolean(departmentId) ||
+    Boolean(severity) ||
     Boolean(visibility);
+
+  const districtTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE'
+  );
+  const provinceTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+  );
 
   return (
     <div>
@@ -146,15 +239,29 @@ export const ComplaintsPage: React.FC = () => {
         <div>
           <h1 className="page-heading">Complaints Monitoring</h1>
           <p className="page-subheading">
-            Monitor public, private, and transient user complaints across territories.
+            Monitor, moderate, assign, and resolve public and private user complaints.
           </p>
         </div>
         {isPreviewMode ? (
           <span className="demo-pill">Sample Preview Data</span>
         ) : (
-          <span className="demo-pill">{totalElements} total complaints</span>
+          <span className="count-pill">{totalElements} total complaints</span>
         )}
       </div>
+
+      {successMessage && (
+        <div className="success-banner" role="status">
+          <span>{successMessage}</span>
+          <button
+            type="button"
+            className="banner-close-btn"
+            onClick={() => setSuccessMessage('')}
+            aria-label="Dismiss message"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <section className="card filters-card" aria-label="Search and filter complaints">
@@ -190,11 +297,24 @@ export const ComplaintsPage: React.FC = () => {
               }}
             >
               <option value="">All Territories</option>
-              {territories.map((t) => (
-                <option key={t.territoryId} value={String(t.territoryId)}>
-                  {t.territoryName}
-                </option>
-              ))}
+              {districtTerritories.length > 0 && (
+                <optgroup label="Districts & Localities">
+                  {districtTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {provinceTerritories.length > 0 && (
+                <optgroup label="Provinces">
+                  {provinceTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
@@ -239,6 +359,49 @@ export const ComplaintsPage: React.FC = () => {
                   {s.statusName}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div className="filter-field">
+            <label htmlFor="filter-department" className="filter-label">
+              Department
+            </label>
+            <select
+              id="filter-department"
+              className="form-select"
+              value={departmentId}
+              onChange={(e) => {
+                setDepartmentId(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.departmentId} value={String(d.departmentId)}>
+                  {d.departmentName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="filter-field">
+            <label htmlFor="filter-severity" className="filter-label">
+              Severity
+            </label>
+            <select
+              id="filter-severity"
+              className="form-select"
+              value={severity}
+              onChange={(e) => {
+                setSeverity(e.target.value as '' | ComplaintSeverity);
+                setPage(0);
+              }}
+            >
+              <option value="">All Severities</option>
+              <option value="LOW">Low</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="HIGH">High</option>
+              <option value="CRITICAL">Critical</option>
             </select>
           </div>
 
@@ -298,7 +461,7 @@ export const ComplaintsPage: React.FC = () => {
                 <th>Visibility</th>
                 <th>Reporter</th>
                 <th>Submitted</th>
-                <th className="text-right">Details</th>
+                <th className="text-right">Manage</th>
               </tr>
             </thead>
             <tbody>
@@ -374,7 +537,7 @@ export const ComplaintsPage: React.FC = () => {
                           setSelectedIssue(issue);
                         }}
                       >
-                        View
+                        Manage
                       </button>
                     </td>
                   </tr>
@@ -416,7 +579,23 @@ export const ComplaintsPage: React.FC = () => {
         <ComplaintDetailModal
           key={selectedIssue.issueId}
           issue={selectedIssue}
-          onClose={() => setSelectedIssue(null)}
+          statuses={statuses}
+          departments={departments}
+          onRefreshStatuses={refreshStatuses}
+          onIssueUpdated={(updated) => {
+            setSelectedIssue(updated);
+            setIssues((prev) =>
+              prev.map((item) => (item.issueId === updated.issueId ? updated : item))
+            );
+            setReloadCount((c) => c + 1);
+          }}
+          onIssueDeleted={(deletedId) => {
+            handleCloseModal();
+            setIssues((prev) => prev.filter((item) => item.issueId !== deletedId));
+            setSuccessMessage(`Deleted complaint #${deletedId} successfully.`);
+            setReloadCount((c) => c + 1);
+          }}
+          onClose={handleCloseModal}
         />
       )}
     </div>

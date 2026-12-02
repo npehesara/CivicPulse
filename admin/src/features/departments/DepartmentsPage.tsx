@@ -119,6 +119,13 @@ export const DepartmentsPage: React.FC = () => {
 
   const hasActiveFilters = Boolean(searchName) || Boolean(territoryFilter);
 
+  const districtTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE'
+  );
+  const provinceTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+  );
+
   return (
     <div>
       <div className="page-header">
@@ -196,11 +203,24 @@ export const DepartmentsPage: React.FC = () => {
               onChange={(e) => setTerritoryFilter(e.target.value)}
             >
               <option value="">All Territories</option>
-              {territories.map((t) => (
-                <option key={t.territoryId} value={String(t.territoryId)}>
-                  {t.territoryName}
-                </option>
-              ))}
+              {districtTerritories.length > 0 && (
+                <optgroup label="Districts & Localities">
+                  {districtTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {provinceTerritories.length > 0 && (
+                <optgroup label="Provinces">
+                  {provinceTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

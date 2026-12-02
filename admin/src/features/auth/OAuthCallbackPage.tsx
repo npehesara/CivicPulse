@@ -9,31 +9,46 @@ export const OAuthCallbackPage: React.FC = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
+
     const processCallback = async () => {
       const code = searchParams.get('code');
       const state = searchParams.get('state');
       const errorParam = searchParams.get('error');
 
       if (errorParam) {
-        setError(searchParams.get('error_description') || 'Access denied');
+        if (active) {
+          setError(searchParams.get('error_description') || 'Access denied');
+        }
         return;
       }
 
       if (!code || !state) {
-        setError('Invalid callback parameters');
+        if (active) {
+          setError('Invalid callback parameters');
+        }
         return;
       }
 
       try {
         await handleCallback(code, state);
-        navigate('/', { replace: true });
+        if (active) {
+          navigate('/', { replace: true });
+        }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Failed to complete authentication';
-        setError(message);
+        if (active) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to complete authentication';
+          setError(message);
+        }
       }
     };
 
-    processCallback();
+    void processCallback();
+
+    return () => {
+      active = false;
+    };
   }, [navigate, searchParams]);
 
   if (error) {
@@ -48,7 +63,7 @@ export const OAuthCallbackPage: React.FC = () => {
           <div className="auth-actions">
             <button
               type="button"
-              onClick={() => navigate('/login')}
+              onClick={() => navigate('/login', { replace: true })}
               className="auth-btn-primary"
             >
               Return to Login

@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { Eye, Lock, ShieldCheck } from 'lucide-react';
-import { enableDevPreview, startLogin } from './authService';
+import { env } from '../../config/env';
+import {
+  enableDevPreview,
+  hasRole,
+  isAuthenticated,
+  startLogin,
+} from './authService';
 
 export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
+  if (isAuthenticated()) {
+    return <Navigate to={hasRole('ADMIN') ? '/' : '/access-denied'} replace />;
+  }
+
   const handleLogin = async () => {
     try {
       setLoading(true);
       setError('');
-      await startLogin();
+      await startLogin({ promptLogin: true });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to start sign in';
       setError(message);
@@ -38,6 +48,12 @@ export const LoginPage: React.FC = () => {
           territories.
         </p>
 
+        {!env.isBackendConfigured && (
+          <div className="auth-error" role="alert">
+            Backend API URL is not configured. Set <code>VITE_API_BASE_URL</code> before deploying.
+          </div>
+        )}
+
         {error && (
           <div className="auth-error" role="alert">
             {error}
@@ -48,7 +64,7 @@ export const LoginPage: React.FC = () => {
           <button
             type="button"
             onClick={handleLogin}
-            disabled={loading}
+            disabled={loading || !env.isBackendConfigured}
             className="auth-btn-primary"
           >
             <Lock size={16} aria-hidden="true" />

@@ -17,13 +17,14 @@ const pageTitles: Record<string, string> = {
 export const TopBar: React.FC<TopBarProps> = ({ onMenuClick }) => {
   const location = useLocation();
   const user = getUser();
-  const displayName = user?.fullName || 'Administrator';
-  const initials = displayName
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part: string) => part[0].toUpperCase())
-    .join('') || 'AD';
+  const displayName = user?.fullName || user?.sub || 'Administrator';
+  const initials =
+    displayName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part: string) => part[0]?.toUpperCase() || '')
+      .join('') || 'AD';
 
   const currentTitle = pageTitles[location.pathname] || 'CivicPulse Admin';
 

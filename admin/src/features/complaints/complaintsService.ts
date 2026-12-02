@@ -1,15 +1,25 @@
-import { apiClient } from '../../services/apiClient';
+import { ApiError, apiClient } from '../../services/apiClient';
 import { getAccessToken, isDevPreviewActive } from '../auth/authService';
 import type {
+  AssignmentInfo,
   CategoryOption,
+  CommentInfo,
+  CreateAssignmentPayload,
+  CreateResolutionPayload,
   IssueImageInfo,
   IssueItem,
   IssueQueryFilters,
   ModerationInfo,
+  ModerationPayload,
+  OfficialUserOption,
   PageResponse,
+  ResolutionInfo,
   StatusOption,
   TerritoryOption,
+  UpdateIssuePayload,
+  UpdateResolutionPayload,
 } from '../../types/complaints';
+import type { DepartmentItem } from '../../types/departments';
 
 const shouldUseDevMock = () => !getAccessToken() && isDevPreviewActive();
 
@@ -35,7 +45,28 @@ const MOCK_STATUSES: StatusOption[] = [
   { statusId: 4, statusName: 'RESOLVED', description: 'Resolved by department' },
 ];
 
-const MOCK_ISSUES: IssueItem[] = [
+const MOCK_DEPARTMENTS: DepartmentItem[] = [
+  {
+    departmentId: 1,
+    departmentName: 'Colombo Municipal Engineering',
+    description: 'Handles streetlights, sidewalks, and municipal road maintenance.',
+    contactNumber: '0112684290',
+    email: 'engineering@cmc.gov.lk',
+    territoryId: 1,
+    territoryName: 'Colombo',
+  },
+  {
+    departmentId: 3,
+    departmentName: 'Kandy Solid Waste Unit',
+    description: 'Public sanitation, waste collection, and recycling services.',
+    contactNumber: '0812223456',
+    email: 'waste@kandy.mc.gov.lk',
+    territoryId: 4,
+    territoryName: 'Kandy',
+  },
+];
+
+let mockIssues: IssueItem[] = [
   {
     issueId: 101,
     title: 'Broken streetlight near Galle Road junction',
@@ -114,61 +145,9 @@ const MOCK_ISSUES: IssueItem[] = [
     upvoteCount: 1,
     commentCount: 0,
   },
-  {
-    issueId: 104,
-    title: 'Blocked stormwater drain flooding side lane',
-    description: 'Heavy rain caused water to back up across the entire lane near the railway crossing.',
-    latitude: 6.0329,
-    longitude: 80.2168,
-    locationPoint: 'Galle Fort Approach Road',
-    visibility: 'PUBLIC',
-    severity: 'HIGH',
-    isTransitReport: true,
-    createdAt: '2026-11-24T09:15:00',
-    updatedAt: '2026-11-24T15:30:00',
-    userId: 31,
-    userFullName: 'Tharushi Fernando',
-    userEmail: 'tharushi.f@example.com',
-    categoryId: 3,
-    categoryName: 'Water & Drainage',
-    territoryId: 7,
-    territoryName: 'Galle',
-    departmentId: 4,
-    departmentName: 'Southern Drainage Board',
-    statusId: 2,
-    statusName: 'ASSIGNED',
-    upvoteCount: 22,
-    commentCount: 5,
-  },
-  {
-    issueId: 105,
-    title: 'Pothole repaired near Negombo Lagoon Road',
-    description: 'Deep pothole near the bridge approach has been patched and resurfaced.',
-    latitude: 7.2008,
-    longitude: 79.8358,
-    locationPoint: 'Negombo Lagoon Road',
-    visibility: 'PUBLIC',
-    severity: 'LOW',
-    isTransitReport: false,
-    createdAt: '2026-11-23T14:40:00',
-    updatedAt: '2026-11-24T17:00:00',
-    userId: 44,
-    userFullName: 'Amaya Wickramasinghe',
-    userEmail: 'amaya.w@example.com',
-    categoryId: 1,
-    categoryName: 'Roads & Infrastructure',
-    territoryId: 2,
-    territoryName: 'Gampaha',
-    departmentId: 2,
-    departmentName: 'Road Development Authority',
-    statusId: 4,
-    statusName: 'RESOLVED',
-    upvoteCount: 19,
-    commentCount: 4,
-  },
 ];
 
-const MOCK_MODERATION: Record<number, ModerationInfo> = {
+const mockModeration: Record<number, ModerationInfo> = {
   101: {
     moderationId: 1,
     toxicityScore: 0.02,
@@ -204,26 +183,48 @@ const MOCK_MODERATION: Record<number, ModerationInfo> = {
   },
 };
 
+const mockAssignments: Record<number, AssignmentInfo[]> = {};
+const mockResolutions: Record<number, ResolutionInfo> = {};
+
 export const fetchComplaintFilterOptions = async (): Promise<{
   territories: TerritoryOption[];
   categories: CategoryOption[];
   statuses: StatusOption[];
+  departments: DepartmentItem[];
 }> => {
   if (shouldUseDevMock()) {
     return {
       territories: MOCK_TERRITORIES,
       categories: MOCK_CATEGORIES,
       statuses: MOCK_STATUSES,
+      departments: MOCK_DEPARTMENTS,
     };
   }
 
-  const [territories, categories, statuses] = await Promise.all([
+  const [territories, categories, statuses, departments] = await Promise.all([
     apiClient('/api/territories') as Promise<TerritoryOption[]>,
     apiClient('/api/categories') as Promise<CategoryOption[]>,
     apiClient('/api/statuses') as Promise<StatusOption[]>,
+    apiClient('/api/departments') as Promise<DepartmentItem[]>,
   ]);
 
-  return { territories, categories, statuses };
+  return { territories, categories, statuses, departments };
+};
+
+export const fetchStatuses = async (): Promise<StatusOption[]> => {
+  if (shouldUseDevMock()) {
+    return MOCK_STATUSES;
+  }
+  return (await apiClient('/api/statuses')) as StatusOption[];
+};
+
+export const fetchComplaintById = async (issueId: number): Promise<IssueItem> => {
+  if (shouldUseDevMock()) {
+    const found = mockIssues.find((i) => i.issueId === issueId);
+    if (!found) throw new Error('Complaint not found');
+    return found;
+  }
+  return (await apiClient(`/api/issues/${issueId}`)) as IssueItem;
 };
 
 export const fetchComplaints = async (
@@ -231,7 +232,7 @@ export const fetchComplaints = async (
 ): Promise<PageResponse<IssueItem>> => {
   if (shouldUseDevMock()) {
     const keyword = filters.keyword?.trim().toLowerCase() || '';
-    const filtered = MOCK_ISSUES.filter((issue) => {
+    const filtered = mockIssues.filter((issue) => {
       if (
         keyword &&
         !issue.title.toLowerCase().includes(keyword) &&
@@ -242,6 +243,8 @@ export const fetchComplaints = async (
       if (filters.statusId && String(issue.statusId) !== filters.statusId) return false;
       if (filters.categoryId && String(issue.categoryId) !== filters.categoryId) return false;
       if (filters.territoryId && String(issue.territoryId) !== filters.territoryId) return false;
+      if (filters.departmentId && String(issue.departmentId ?? '') !== filters.departmentId) return false;
+      if (filters.severity && issue.severity !== filters.severity) return false;
       if (filters.visibility && issue.visibility !== filters.visibility) return false;
       return true;
     });
@@ -269,7 +272,7 @@ export const fetchComplaints = async (
   params.set('sortBy', 'createdAt');
   params.set('sortDir', 'desc');
 
-  if (filters.keyword && filters.keyword.trim()) {
+  if (filters.keyword?.trim()) {
     params.set('keyword', filters.keyword.trim());
   }
   if (filters.statusId) {
@@ -281,6 +284,12 @@ export const fetchComplaints = async (
   if (filters.territoryId) {
     params.set('territoryId', filters.territoryId);
   }
+  if (filters.departmentId) {
+    params.set('departmentId', filters.departmentId);
+  }
+  if (filters.severity) {
+    params.set('severity', filters.severity);
+  }
   if (filters.visibility) {
     params.set('visibility', filters.visibility);
   }
@@ -288,18 +297,92 @@ export const fetchComplaints = async (
   return apiClient(`/api/issues?${params.toString()}`) as Promise<PageResponse<IssueItem>>;
 };
 
+export const updateComplaint = async (
+  issueId: number,
+  payload: UpdateIssuePayload
+): Promise<IssueItem> => {
+  if (shouldUseDevMock()) {
+    const existing = mockIssues.find((i) => i.issueId === issueId);
+    if (!existing) throw new Error('Complaint not found');
+    const nextStatus = payload.statusId
+      ? MOCK_STATUSES.find((s) => s.statusId === payload.statusId)
+      : undefined;
+    const nextDept = payload.departmentId
+      ? MOCK_DEPARTMENTS.find((d) => d.departmentId === payload.departmentId)
+      : undefined;
+    const updated: IssueItem = {
+      ...existing,
+      statusId: nextStatus ? nextStatus.statusId : existing.statusId,
+      statusName: nextStatus ? nextStatus.statusName : existing.statusName,
+      severity: payload.severity ?? existing.severity,
+      departmentId: nextDept ? nextDept.departmentId : existing.departmentId,
+      departmentName: nextDept ? nextDept.departmentName : existing.departmentName,
+      visibility: payload.visibility ?? existing.visibility,
+      updatedAt: new Date().toISOString(),
+    };
+    mockIssues = mockIssues.map((i) => (i.issueId === issueId ? updated : i));
+    return updated;
+  }
+
+  return (await apiClient(`/api/issues/${issueId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })) as IssueItem;
+};
+
+export const deleteComplaint = async (issueId: number): Promise<void> => {
+  if (shouldUseDevMock()) {
+    mockIssues = mockIssues.filter((i) => i.issueId !== issueId);
+    return;
+  }
+
+  await apiClient(`/api/issues/${issueId}`, {
+    method: 'DELETE',
+  });
+};
+
 export const fetchComplaintModeration = async (
   issueId: number
 ): Promise<ModerationInfo | null> => {
   if (shouldUseDevMock()) {
-    return MOCK_MODERATION[issueId] ?? null;
+    return mockModeration[issueId] ?? null;
   }
 
   try {
     return (await apiClient(`/api/issues/${issueId}/moderation`)) as ModerationInfo;
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
   }
+};
+
+export const updateComplaintModeration = async (
+  issueId: number,
+  payload: ModerationPayload
+): Promise<ModerationInfo> => {
+  if (shouldUseDevMock()) {
+    const existing = mockModeration[issueId];
+    const updated: ModerationInfo = {
+      moderationId: existing?.moderationId ?? issueId,
+      toxicityScore: payload.toxicityScore ?? existing?.toxicityScore ?? null,
+      spamScore: payload.spamScore ?? existing?.spamScore ?? null,
+      privacyDetected: payload.privacyDetected ?? existing?.privacyDetected ?? false,
+      textModerationStatus: payload.textModerationStatus,
+      reviewedBy: 1,
+      reviewedAt: new Date().toISOString(),
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      issueId,
+    };
+    mockModeration[issueId] = updated;
+    return updated;
+  }
+
+  return (await apiClient(`/api/issues/${issueId}/moderation`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as ModerationInfo;
 };
 
 export const fetchComplaintImages = async (
@@ -311,7 +394,152 @@ export const fetchComplaintImages = async (
 
   try {
     return (await apiClient(`/api/issues/${issueId}/images`)) as IssueImageInfo[];
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return [];
+    }
+    throw err;
+  }
+};
+
+export const fetchComplaintAssignments = async (
+  issueId: number
+): Promise<AssignmentInfo[]> => {
+  if (shouldUseDevMock()) {
+    return mockAssignments[issueId] ?? [];
+  }
+
+  return (await apiClient(`/api/issues/${issueId}/assignments`)) as AssignmentInfo[];
+};
+
+export const createComplaintAssignment = async (
+  issueId: number,
+  payload: CreateAssignmentPayload
+): Promise<AssignmentInfo> => {
+  if (shouldUseDevMock()) {
+    const dept = MOCK_DEPARTMENTS.find((d) => d.departmentId === payload.departmentId);
+    const created: AssignmentInfo = {
+      assignmentId: Date.now(),
+      issueId,
+      departmentId: payload.departmentId,
+      departmentName: dept?.departmentName ?? 'Department',
+      assignedUserId: payload.assignedUserId ?? null,
+      assignedUserFullName: payload.assignedUserId ? 'Department Official' : null,
+      assignedUserEmail: null,
+      assignedAt: new Date().toISOString(),
+      completedAt: null,
+    };
+    mockAssignments[issueId] = [created, ...(mockAssignments[issueId] ?? [])];
+    await updateComplaint(issueId, { departmentId: payload.departmentId, statusId: 2 });
+    return created;
+  }
+
+  return (await apiClient(`/api/issues/${issueId}/assignments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as AssignmentInfo;
+};
+
+export const searchOfficialUsers = async (
+  query: string
+): Promise<OfficialUserOption[]> => {
+  if (!query.trim()) return [];
+  if (shouldUseDevMock()) {
     return [];
   }
+
+  const results = (await apiClient(
+    `/api/users/search?query=${encodeURIComponent(query.trim())}`
+  )) as OfficialUserOption[];
+
+  return results.filter((u) => u.role === 'OFFICIAL' || u.role === 'ADMIN');
+};
+
+export const fetchComplaintResolution = async (
+  issueId: number
+): Promise<ResolutionInfo | null> => {
+  if (shouldUseDevMock()) {
+    return mockResolutions[issueId] ?? null;
+  }
+
+  try {
+    return (await apiClient(`/api/issues/${issueId}/resolution`)) as ResolutionInfo;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+};
+
+export const createComplaintResolution = async (
+  issueId: number,
+  payload: CreateResolutionPayload
+): Promise<ResolutionInfo> => {
+  if (shouldUseDevMock()) {
+    const created: ResolutionInfo = {
+      resolutionId: Date.now(),
+      issueId,
+      resolutionDescription: payload.resolutionDescription,
+      resolutionImage: payload.resolutionImage ?? null,
+      resolvedAt: new Date().toISOString(),
+      resolvedByUserId: 1,
+      resolvedByUserName: 'Preview Admin',
+      resolvedByUserEmail: null,
+    };
+    mockResolutions[issueId] = created;
+    await updateComplaint(issueId, { statusId: 4 });
+    return created;
+  }
+
+  return (await apiClient(`/api/issues/${issueId}/resolution`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })) as ResolutionInfo;
+};
+
+export const updateComplaintResolution = async (
+  resolutionId: number,
+  payload: UpdateResolutionPayload
+): Promise<ResolutionInfo> => {
+  if (shouldUseDevMock()) {
+    const existing = Object.values(mockResolutions).find(
+      (r) => r.resolutionId === resolutionId
+    );
+    if (!existing) throw new Error('Resolution not found');
+    const updated: ResolutionInfo = {
+      ...existing,
+      resolutionDescription:
+        payload.resolutionDescription ?? existing.resolutionDescription,
+      resolutionImage:
+        payload.resolutionImage !== undefined
+          ? payload.resolutionImage
+          : existing.resolutionImage,
+    };
+    mockResolutions[existing.issueId] = updated;
+    return updated;
+  }
+
+  return (await apiClient(`/api/resolutions/${resolutionId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })) as ResolutionInfo;
+};
+
+export const fetchComplaintComments = async (
+  issueId: number
+): Promise<CommentInfo[]> => {
+  if (shouldUseDevMock()) {
+    return [];
+  }
+  return (await apiClient(`/api/issues/${issueId}/comments`)) as CommentInfo[];
+};
+
+export const deleteComplaintComment = async (commentId: number): Promise<void> => {
+  if (shouldUseDevMock()) {
+    return;
+  }
+  await apiClient(`/api/comments/${commentId}`, {
+    method: 'DELETE',
+  });
 };
