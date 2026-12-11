@@ -1,3 +1,4 @@
+
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
@@ -37,3 +38,6 @@ build/
 
 # Local application configuration
 application.properties
+
+# Department frontend (keep locally, don't push to GitHub)
+/civicpulse-department-frontend/
