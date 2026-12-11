@@ -11,6 +11,7 @@ public class DepartmentResponse {
     private String email;
     private Long territoryId;
     private String territoryName;
+    private boolean hasAccount;
 
     public DepartmentResponse() {
     }
@@ -27,6 +28,7 @@ public class DepartmentResponse {
             response.setTerritoryId(department.getTerritory().getTerritoryId());
             response.setTerritoryName(department.getTerritory().getTerritoryName());
         }
+        response.setHasAccount(department.getOfficialUser() != null);
         return response;
     }
 
@@ -84,5 +86,13 @@ public class DepartmentResponse {
 
     public void setTerritoryName(String territoryName) {
         this.territoryName = territoryName;
+    }
+
+    public boolean isHasAccount() {
+        return hasAccount;
+    }
+
+    public void setHasAccount(boolean hasAccount) {
+        this.hasAccount = hasAccount;
     }
 }

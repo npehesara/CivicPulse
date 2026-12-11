@@ -26,6 +26,10 @@ public class Department {
     @JoinColumn(name = "territory_id")
     private Territory territory;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", unique = true)
+    private User officialUser;
+
     public Department() {
     }
 
@@ -83,5 +87,13 @@ public class Department {
 
     public void setTerritory(Territory territory) {
         this.territory = territory;
+    }
+
+    public User getOfficialUser() {
+        return officialUser;
+    }
+
+    public void setOfficialUser(User officialUser) {
+        this.officialUser = officialUser;
     }
 }

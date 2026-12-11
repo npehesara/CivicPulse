@@ -5,11 +5,13 @@ import civicpulse_backend.dto.user.ChangePasswordRequest;
 import civicpulse_backend.dto.user.PublicUserResponse;
 import civicpulse_backend.dto.user.UpdateProfileRequest;
 import civicpulse_backend.dto.user.UserProfileResponse;
+import civicpulse_backend.entity.Role;
 import civicpulse_backend.entity.Territory;
 import civicpulse_backend.entity.User;
 import civicpulse_backend.entity.Visibility;
 import civicpulse_backend.exception.InvalidCredentialsException;
 import civicpulse_backend.exception.ResourceNotFoundException;
+import civicpulse_backend.exception.UnauthorizedOperationException;
 import civicpulse_backend.repository.IssueRepository;
 import civicpulse_backend.repository.TerritoryRepository;
 import civicpulse_backend.repository.UpvoteRepository;
@@ -65,7 +67,12 @@ public class UserService {
         User currentUser = securityUtils.getCurrentUser();
 
         if (request.getFullName() != null && !request.getFullName().isBlank()) {
-            currentUser.setFullName(request.getFullName().trim());
+            String trimmedName = request.getFullName().trim();
+            if (currentUser.getRole() == Role.OFFICIAL && !trimmedName.equals(currentUser.getFullName())) {
+                throw new UnauthorizedOperationException(
+                        "Department accounts cannot change their department name. Contact an administrator.");
+            }
+            currentUser.setFullName(trimmedName);
         }
 
         if (request.getPhoneNumber() != null) {
@@ -159,6 +166,11 @@ public class UserService {
     @Transactional
     public void changePassword(ChangePasswordRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+
+        if (currentUser.getRole() == Role.OFFICIAL) {
+            throw new UnauthorizedOperationException(
+                    "Department accounts cannot change their password directly. Contact an administrator.");
+        }
 
         if (request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
             throw new IllegalArgumentException("Current password is required");

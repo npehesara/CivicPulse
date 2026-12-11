@@ -10,6 +10,7 @@ import civicpulse_backend.entity.Territory;
 import civicpulse_backend.entity.User;
 import civicpulse_backend.exception.InvalidCredentialsException;
 import civicpulse_backend.exception.ResourceNotFoundException;
+import civicpulse_backend.exception.UnauthorizedOperationException;
 import civicpulse_backend.repository.IssueRepository;
 import civicpulse_backend.repository.TerritoryRepository;
 import civicpulse_backend.repository.UpvoteRepository;
@@ -222,6 +223,30 @@ class UserServiceTest {
         ChangePasswordRequest request = new ChangePasswordRequest("OldPassword123", "OldPassword123", "OldPassword123");
 
         assertThrows(IllegalArgumentException.class, () -> userService.changePassword(request));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void changePassword_ForOfficialAccount_ShouldThrowUnauthorizedOperation() {
+        testUser.setRole(Role.OFFICIAL);
+        when(securityUtils.getCurrentUser()).thenReturn(testUser);
+
+        ChangePasswordRequest request = new ChangePasswordRequest("OldPassword123", "NewPassword456", "NewPassword456");
+
+        assertThrows(UnauthorizedOperationException.class, () -> userService.changePassword(request));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateCurrentUserProfile_ForOfficialAccountChangingName_ShouldThrowUnauthorizedOperation() {
+        testUser.setRole(Role.OFFICIAL);
+        testUser.setFullName("Public Works");
+        when(securityUtils.getCurrentUser()).thenReturn(testUser);
+
+        UpdateProfileRequest request = new UpdateProfileRequest();
+        request.setFullName("Different Department");
+
+        assertThrows(UnauthorizedOperationException.class, () -> userService.updateCurrentUserProfile(request));
         verify(userRepository, never()).save(any());
     }
 }
