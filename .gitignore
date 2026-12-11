@@ -40,4 +40,4 @@ build/
 application.properties
 
 # Department frontend (keep locally, don't push to GitHub)
-/civicpulse-department-frontend/
+!/civicpulse-department-frontend/
