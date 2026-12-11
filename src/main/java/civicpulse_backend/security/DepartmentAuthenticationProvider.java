@@ -11,6 +11,8 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -82,10 +84,15 @@ public class DepartmentAuthenticationProvider implements AuthenticationProvider 
                 Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + Role.OFFICIAL.name()))
         );
 
+        List<GrantedAuthority> tokenAuthorities = List.of(
+                new SimpleGrantedAuthority("ROLE_" + Role.OFFICIAL.name()),
+                FactorGrantedAuthority.fromAuthority(FactorGrantedAuthority.PASSWORD_AUTHORITY)
+        );
+
         return UsernamePasswordAuthenticationToken.authenticated(
                 principal,
                 null,
-                principal.getAuthorities()
+                tokenAuthorities
         );
     }
 
