@@ -1,5 +1,6 @@
 package civicpulse_backend.controller;
 
+import civicpulse_backend.dto.department.DepartmentCredentialsRequest;
 import civicpulse_backend.dto.department.DepartmentRequest;
 import civicpulse_backend.dto.department.DepartmentResponse;
 import civicpulse_backend.service.DepartmentService;
@@ -52,5 +53,14 @@ public class DepartmentController {
     public ResponseEntity<Void> deleteDepartment(@PathVariable Long id) {
         departmentService.deleteDepartment(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{id}/credentials")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<DepartmentResponse> provisionDepartmentAccount(
+            @PathVariable Long id,
+            @Valid @RequestBody DepartmentCredentialsRequest request) {
+        DepartmentResponse response = departmentService.provisionDepartmentAccount(id, request.getPassword());
+        return ResponseEntity.ok(response);
     }
 }

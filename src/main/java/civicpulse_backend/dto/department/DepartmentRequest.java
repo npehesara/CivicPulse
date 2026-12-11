@@ -17,6 +17,8 @@ public class DepartmentRequest {
 
     private Long territoryId;
 
+    private String officialPassword;
+
     public DepartmentRequest() {
     }
 
@@ -66,5 +68,13 @@ public class DepartmentRequest {
 
     public void setTerritoryId(Long territoryId) {
         this.territoryId = territoryId;
+    }
+
+    public String getOfficialPassword() {
+        return officialPassword;
+    }
+
+    public void setOfficialPassword(String officialPassword) {
+        this.officialPassword = officialPassword;
     }
 }

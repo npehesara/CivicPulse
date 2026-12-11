@@ -1,6 +1,8 @@
 package civicpulse_backend.config;
 
+import civicpulse_backend.repository.DepartmentRepository;
 import civicpulse_backend.repository.UserRepository;
+import civicpulse_backend.security.DepartmentAuthenticationProvider;
 import civicpulse_backend.security.JwtAuthenticationEntryPoint;
 import civicpulse_backend.security.JwtAuthenticationFilter;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -121,12 +123,13 @@ public class SecurityConfig {
     @Bean
     public org.springframework.security.web.authentication.AuthenticationSuccessHandler authenticationSuccessHandler() {
         return (request, response, authentication) -> {
-            org.springframework.security.web.savedrequest.SavedRequest savedRequest = requestCache().getRequest(request, response);
+            org.springframework.security.web.savedrequest.SavedRequest savedRequest = requestCache().getRequest(request,
+                    response);
             if (savedRequest == null) {
                 jakarta.servlet.http.HttpSession session = request.getSession(false);
                 if (session != null) {
-                    savedRequest = (org.springframework.security.web.savedrequest.SavedRequest) 
-                            session.getAttribute("SPRING_SECURITY_SAVED_REQUEST");
+                    savedRequest = (org.springframework.security.web.savedrequest.SavedRequest) session
+                            .getAttribute("SPRING_SECURITY_SAVED_REQUEST");
                 }
             }
 
@@ -173,6 +176,18 @@ public class SecurityConfig {
         };
     }
 
+    public static final String DEPARTMENT_CLIENT_ID = "civicpulse-department-web-client";
+    public static final String DEPARTMENT_LOGIN_PATH = "/department/login";
+    public static final String DEFAULT_LOGIN_PATH = "/login";
+
+    private static String resolveLoginPath(jakarta.servlet.http.HttpServletRequest request) {
+        String clientId = request.getParameter("client_id");
+        if (DEPARTMENT_CLIENT_ID.equals(clientId)) {
+            return DEPARTMENT_LOGIN_PATH;
+        }
+        return DEFAULT_LOGIN_PATH;
+    }
+
     public static class PromptLoginFilter extends org.springframework.web.filter.OncePerRequestFilter {
         private final org.springframework.security.web.savedrequest.RequestCache requestCache;
 
@@ -188,7 +203,8 @@ public class SecurityConfig {
                 String prompt = request.getParameter("prompt");
                 String queryString = request.getQueryString();
                 boolean isPromptLogin = (prompt != null && prompt.contains("login"))
-                        || (queryString != null && (queryString.contains("prompt=login") || queryString.contains("prompt%3Dlogin")));
+                        || (queryString != null
+                                && (queryString.contains("prompt=login") || queryString.contains("prompt%3Dlogin")));
 
                 if (isPromptLogin) {
                     jakarta.servlet.http.HttpSession session = request.getSession(false);
@@ -203,12 +219,16 @@ public class SecurityConfig {
                         currentSession.setAttribute("OAUTH_AUTHORIZATION_REQUEST_URL", authUrl);
 
                         if (session != null) {
-                            session.removeAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+                            session.removeAttribute(
+                                    org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
                         }
                         org.springframework.security.core.context.SecurityContextHolder.clearContext();
 
-                        // Redirect to /login with return_to to preserve OAuth context across proxy/cookie boundaries
-                        response.sendRedirect("/login?return_to=" + java.net.URLEncoder.encode(authUrl, java.nio.charset.StandardCharsets.UTF_8));
+                        // Redirect to client-specific login page with return_to to preserve OAuth context
+                        // across proxy/cookie boundaries
+                        String loginPath = resolveLoginPath(request);
+                        response.sendRedirect(loginPath + "?return_to="
+                                + java.net.URLEncoder.encode(authUrl, java.nio.charset.StandardCharsets.UTF_8));
                         return;
                     }
                 }
@@ -226,15 +246,15 @@ public class SecurityConfig {
         protected String determineUrlToUseForThisRequest(jakarta.servlet.http.HttpServletRequest request,
                 jakarta.servlet.http.HttpServletResponse response,
                 org.springframework.security.core.AuthenticationException exception) {
-            String url = super.determineUrlToUseForThisRequest(request, response, exception);
             String uri = request.getRequestURI();
             if (uri != null && uri.contains("/oauth2/authorize")) {
+                String loginPath = resolveLoginPath(request);
                 String qs = request.getQueryString();
                 String fullAuthUrl = uri + (qs != null ? "?" + qs : "");
-                String separator = url.contains("?") ? "&" : "?";
-                url = url + separator + "return_to=" + java.net.URLEncoder.encode(fullAuthUrl, java.nio.charset.StandardCharsets.UTF_8);
+                return loginPath + "?return_to="
+                        + java.net.URLEncoder.encode(fullAuthUrl, java.nio.charset.StandardCharsets.UTF_8);
             }
-            return url;
+            return super.determineUrlToUseForThisRequest(request, response, exception);
         }
     }
 
@@ -261,11 +281,12 @@ public class SecurityConfig {
                         .clientAuthentication(clientAuth -> {
                             clientAuth.authenticationConverter(new PublicClientRefreshTokenAuthenticationConverter());
                             clientAuth.authenticationProvider(
-                                     new PublicClientRefreshTokenAuthenticationProvider(registeredClientRepository));
+                                    new PublicClientRefreshTokenAuthenticationProvider(registeredClientRepository));
                         }))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
                 .requestCache(cache -> cache.requestCache(requestCache()))
-                .addFilterAfter(new PromptLoginFilter(requestCache()), org.springframework.security.web.context.SecurityContextHolderFilter.class)
+                .addFilterAfter(new PromptLoginFilter(requestCache()),
+                        org.springframework.security.web.context.SecurityContextHolderFilter.class)
                 .exceptionHandling(exceptions -> exceptions
                         .defaultAuthenticationEntryPointFor(
                                 new OAuthLoginUrlAuthenticationEntryPoint("/login"),
@@ -277,11 +298,49 @@ public class SecurityConfig {
     }
 
     /**
-     * Application & OAuth2 Resource Server Filter Chain (Priority Order 2).
-     * Handles /api/** REST endpoints and protects them using Bearer JWT tokens.
+     * Department Portal Login Filter Chain (Priority Order 2).
+     * Handles GET/POST /department/login using Department Name + Password authentication.
      */
     @Bean
     @Order(2)
+    public SecurityFilterChain departmentSecurityFilterChain(
+            HttpSecurity http,
+            DepartmentAuthenticationProvider departmentAuthenticationProvider) throws Exception {
+        http
+                .securityMatcher(DEPARTMENT_LOGIN_PATH)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .csrf(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(DEPARTMENT_LOGIN_PATH).permitAll()
+                        .anyRequest().authenticated())
+                .requestCache(cache -> cache.requestCache(requestCache()))
+                .formLogin(form -> form
+                        .loginPage(DEPARTMENT_LOGIN_PATH)
+                        .loginProcessingUrl(DEPARTMENT_LOGIN_PATH)
+                        .usernameParameter("departmentName")
+                        .passwordParameter("password")
+                        .permitAll()
+                        .successHandler(authenticationSuccessHandler())
+                        .failureHandler((request, response, exception) -> {
+                            String returnTo = request.getParameter("return_to");
+                            String failureUrl = DEPARTMENT_LOGIN_PATH + "?error";
+                            if (returnTo != null && returnTo.contains("/oauth2/authorize")) {
+                                failureUrl += "&return_to="
+                                        + java.net.URLEncoder.encode(returnTo, java.nio.charset.StandardCharsets.UTF_8);
+                            }
+                            response.sendRedirect(failureUrl);
+                        }))
+                .authenticationProvider(departmentAuthenticationProvider);
+
+        return http.build();
+    }
+
+    /**
+     * Application & OAuth2 Resource Server Filter Chain (Priority Order 3).
+     * Handles /api/** REST endpoints and protects them using Bearer JWT tokens.
+     */
+    @Bean
+    @Order(3)
     public SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -290,7 +349,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/territories").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/login").permitAll()
+                        .requestMatchers("/login", DEPARTMENT_LOGIN_PATH).permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/oauth2/**", "/.well-known/**").permitAll()
                         .anyRequest().authenticated())
@@ -303,7 +362,8 @@ public class SecurityConfig {
                             String returnTo = request.getParameter("return_to");
                             String failureUrl = "/login?error";
                             if (returnTo != null && returnTo.contains("/oauth2/authorize")) {
-                                failureUrl += "&return_to=" + java.net.URLEncoder.encode(returnTo, java.nio.charset.StandardCharsets.UTF_8);
+                                failureUrl += "&return_to="
+                                        + java.net.URLEncoder.encode(returnTo, java.nio.charset.StandardCharsets.UTF_8);
                             }
                             response.sendRedirect(failureUrl);
                         }))
@@ -370,14 +430,51 @@ public class SecurityConfig {
                         .build())
                 .build();
 
-        return new InMemoryRegisteredClientRepository(mobileClient, adminWebClient);
+        RegisteredClient departmentWebClient = RegisteredClient.withId("civicpulse-department-web-client-id")
+                .clientId(DEPARTMENT_CLIENT_ID)
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .redirectUri("http://localhost:3000/oauth2/callback")
+                .redirectUri("http://127.0.0.1:3000/oauth2/callback")
+                .redirectUri("http://localhost:3001/oauth2/callback")
+                .redirectUri("http://127.0.0.1:3001/oauth2/callback")
+                .redirectUri("http://localhost:5173/oauth2/callback")
+                .redirectUri("http://127.0.0.1:5173/oauth2/callback")
+                .redirectUri("http://localhost:5174/oauth2/callback")
+                .redirectUri("http://127.0.0.1:5174/oauth2/callback")
+                .postLogoutRedirectUri("http://localhost:3000/login")
+                .postLogoutRedirectUri("http://127.0.0.1:3000/login")
+                .postLogoutRedirectUri("http://localhost:3001/login")
+                .postLogoutRedirectUri("http://127.0.0.1:3001/login")
+                .postLogoutRedirectUri("http://localhost:5173/login")
+                .postLogoutRedirectUri("http://127.0.0.1:5173/login")
+                .postLogoutRedirectUri("http://localhost:5174/login")
+                .postLogoutRedirectUri("http://127.0.0.1:5174/login")
+                .scope(OidcScopes.OPENID)
+                .scope(OidcScopes.PROFILE)
+                .scope("offline_access")
+                .clientSettings(ClientSettings.builder()
+                        .requireProofKey(true)
+                        .requireAuthorizationConsent(false)
+                        .build())
+                .tokenSettings(TokenSettings.builder()
+                        .accessTokenTimeToLive(Duration.ofMinutes(15))
+                        .refreshTokenTimeToLive(Duration.ofDays(30))
+                        .reuseRefreshTokens(false)
+                        .build())
+                .build();
+
+        return new InMemoryRegisteredClientRepository(mobileClient, adminWebClient, departmentWebClient);
     }
 
     /**
      * Customizes JWT access tokens to include CivicPulse user roles and metadata.
      */
     @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(UserRepository userRepository) {
+    public OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository) {
         return context -> {
             if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 Authentication principal = context.getPrincipal();
@@ -393,6 +490,12 @@ public class SecurityConfig {
                     context.getClaims().claims(claims -> {
                         claims.put("userId", user.getUserId());
                         claims.put("fullName", user.getFullName());
+                    });
+                    departmentRepository.findByOfficialUser_UserId(user.getUserId()).ifPresent(department -> {
+                        context.getClaims().claims(claims -> {
+                            claims.put("departmentId", department.getDepartmentId());
+                            claims.put("departmentName", department.getDepartmentName());
+                        });
                     });
                 });
             }
@@ -540,7 +643,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://127.0.0.1:3000"));
+        configuration.setAllowedOrigins(List.of(
+                "http://localhost:5173", "http://127.0.0.1:5173",
+                "http://localhost:5174", "http://127.0.0.1:5174",
+                "http://localhost:3000", "http://127.0.0.1:3000",
+                "http://localhost:3001", "http://127.0.0.1:3001"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration
                 .setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"));
