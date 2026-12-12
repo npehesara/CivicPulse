@@ -73,6 +73,13 @@ export interface ModerationInfo {
   issueId: number;
 }
 
+export interface ModerationPayload {
+  toxicityScore?: number | null;
+  spamScore?: number | null;
+  privacyDetected?: boolean;
+  textModerationStatus: ModerationStatus;
+}
+
 export interface IssueImageInfo {
   imageId: number;
   imageUrl: string;
@@ -85,11 +92,77 @@ export interface IssueImageInfo {
   issueId: number;
 }
 
+export interface AssignmentInfo {
+  assignmentId: number;
+  issueId: number;
+  departmentId: number | null;
+  departmentName: string | null;
+  assignedUserId: number | null;
+  assignedUserFullName: string | null;
+  assignedUserEmail: string | null;
+  assignedAt: string;
+  completedAt: string | null;
+}
+
+export interface CreateAssignmentPayload {
+  departmentId: number;
+  assignedUserId?: number | null;
+}
+
+export interface ResolutionInfo {
+  resolutionId: number;
+  issueId: number;
+  resolutionDescription: string;
+  resolutionImage: string | null;
+  resolvedAt: string;
+  resolvedByUserId: number | null;
+  resolvedByUserName: string | null;
+  resolvedByUserEmail: string | null;
+}
+
+export interface CreateResolutionPayload {
+  resolutionDescription: string;
+  resolutionImage?: string | null;
+}
+
+export interface UpdateResolutionPayload {
+  resolutionDescription?: string;
+  resolutionImage?: string | null;
+}
+
+export interface CommentInfo {
+  commentId: number;
+  commentText: string;
+  createdAt: string;
+  userId: number | null;
+  userFullName: string | null;
+  userProfileImage: string | null;
+  issueId: number;
+}
+
+export interface OfficialUserOption {
+  userId: number;
+  fullName: string;
+  profileImage: string | null;
+  role: string;
+  registeredTerritoryId: number | null;
+  registeredTerritoryName: string | null;
+}
+
+export interface UpdateIssuePayload {
+  statusId?: number;
+  severity?: ComplaintSeverity;
+  departmentId?: number;
+  visibility?: ComplaintVisibility;
+}
+
 export interface IssueQueryFilters {
   keyword?: string;
   statusId?: string;
   categoryId?: string;
   territoryId?: string;
+  departmentId?: string;
+  severity?: '' | ComplaintSeverity;
   visibility?: '' | ComplaintVisibility;
   page?: number;
   size?: number;

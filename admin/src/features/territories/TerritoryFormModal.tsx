@@ -6,6 +6,7 @@ interface TerritoryFormModalProps {
   initialTerritory: TerritoryItem | null;
   provinces: TerritoryItem[];
   defaultParentProvinceId?: number | null;
+  childDistrictCount?: number;
   onSubmit: (payload: TerritoryPayload) => Promise<void>;
   onClose: () => void;
 }
@@ -20,10 +21,12 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
   initialTerritory,
   provinces,
   defaultParentProvinceId = null,
+  childDistrictCount = 0,
   onSubmit,
   onClose,
 }) => {
   const isEditing = Boolean(initialTerritory);
+  const hasChildDistricts = childDistrictCount > 0;
 
   const initialType = initialTerritory?.territoryType
     ? initialTerritory.territoryType.toUpperCase()
@@ -41,6 +44,9 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
       : defaultParentProvinceId
         ? String(defaultParentProvinceId)
         : ''
+  );
+  const [boundaryGeometry, setBoundaryGeometry] = useState<string>(
+    initialTerritory?.boundaryGeometry || ''
   );
 
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
@@ -107,7 +113,7 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
     setFieldErrors({});
     setSubmitting(true);
 
-    // Provinces never have a parent; existing boundaryGeometry is preserved on edit
+    // Provinces never have a parent; optional boundaryGeometry can be provided as GeoJSON/text
     const payload: TerritoryPayload = {
       territoryName: territoryName.trim(),
       territoryType: territoryType.trim(),
@@ -116,7 +122,7 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
         : parentTerritoryId
           ? Number(parentTerritoryId)
           : null,
-      boundaryGeometry: initialTerritory?.boundaryGeometry ?? null,
+      boundaryGeometry: boundaryGeometry.trim() || null,
     };
 
     try {
@@ -202,7 +208,7 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
                 className={`form-select ${fieldErrors.territoryType ? 'input-error' : ''}`}
                 value={territoryType}
                 onChange={(e) => handleTypeChange(e.target.value)}
-                disabled={submitting}
+                disabled={submitting || hasChildDistricts}
               >
                 <option value="PROVINCE">PROVINCE</option>
                 <option value="DISTRICT">DISTRICT</option>
@@ -212,6 +218,12 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
                   </option>
                 )}
               </select>
+              {hasChildDistricts && (
+                <span className="detail-muted">
+                  Type cannot be changed while {childDistrictCount} district
+                  {childDistrictCount === 1 ? ' is' : 's are'} nested under this province.
+                </span>
+              )}
               {fieldErrors.territoryType && (
                 <span className="field-error">{fieldErrors.territoryType}</span>
               )}
@@ -259,6 +271,21 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
                 parent territory.
               </p>
             )}
+
+            <div className="form-field">
+              <label htmlFor="territory-boundary" className="form-label">
+                Boundary Geometry (Optional GeoJSON)
+              </label>
+              <textarea
+                id="territory-boundary"
+                className="form-textarea"
+                rows={2}
+                placeholder='Optional GeoJSON polygon or boundary data...'
+                value={boundaryGeometry}
+                onChange={(e) => setBoundaryGeometry(e.target.value)}
+                disabled={submitting}
+              />
+            </div>
           </div>
 
           <div className="modal-footer">

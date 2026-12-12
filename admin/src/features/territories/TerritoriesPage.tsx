@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { getAccessToken, isDevPreviewActive } from '../auth/authService';
 import { DeleteTerritoryModal } from './DeleteTerritoryModal';
 import { TerritoryFormModal } from './TerritoryFormModal';
 import {
@@ -25,8 +24,6 @@ export const TerritoriesPage: React.FC = () => {
     null
   );
   const [deletingTerritory, setDeletingTerritory] = useState<TerritoryItem | null>(null);
-
-  const isPreviewMode = !getAccessToken() && isDevPreviewActive();
 
   const currentKey = String(reloadCount);
   const loading = loadedKey !== currentKey;
@@ -130,7 +127,9 @@ export const TerritoriesPage: React.FC = () => {
     return territories.filter((t) => t.parentTerritoryId === territoryId).length;
   };
 
-  const districtCount = territories.length - provinces.length;
+  const districtCount = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() === 'DISTRICT'
+  ).length;
 
   return (
     <div>
@@ -143,13 +142,9 @@ export const TerritoriesPage: React.FC = () => {
         </div>
 
         <div className="header-actions">
-          {isPreviewMode ? (
-            <span className="demo-pill">Sample Preview Data (Dev Mode)</span>
-          ) : (
-            <span className="demo-pill">
-              {provinces.length} provinces • {districtCount} districts
-            </span>
-          )}
+          <span className="demo-pill">
+            {provinces.length} provinces • {districtCount} districts
+          </span>
           <button
             type="button"
             className="btn-primary"
@@ -395,6 +390,9 @@ export const TerritoriesPage: React.FC = () => {
           initialTerritory={editingTerritory}
           provinces={provinces}
           defaultParentProvinceId={defaultParentProvinceId}
+          childDistrictCount={
+            editingTerritory ? getChildCount(editingTerritory.territoryId) : 0
+          }
           onSubmit={handleFormSubmit}
           onClose={() => {
             setIsFormOpen(false);

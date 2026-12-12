@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
-import { getAccessToken, isDevPreviewActive } from '../auth/authService';
 import { DeleteDepartmentModal } from './DeleteDepartmentModal';
 import { DepartmentFormModal } from './DepartmentFormModal';
 import {
@@ -28,8 +27,6 @@ export const DepartmentsPage: React.FC = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingDepartment, setEditingDepartment] = useState<DepartmentItem | null>(null);
   const [deletingDepartment, setDeletingDepartment] = useState<DepartmentItem | null>(null);
-
-  const isPreviewMode = !getAccessToken() && isDevPreviewActive();
 
   const currentKey = `${territoryFilter}::${reloadCount}`;
   const loading = loadedKey !== currentKey;
@@ -119,6 +116,13 @@ export const DepartmentsPage: React.FC = () => {
 
   const hasActiveFilters = Boolean(searchName) || Boolean(territoryFilter);
 
+  const districtTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE'
+  );
+  const provinceTerritories = territories.filter(
+    (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+  );
+
   return (
     <div>
       <div className="page-header">
@@ -130,7 +134,6 @@ export const DepartmentsPage: React.FC = () => {
         </div>
 
         <div className="header-actions">
-          {isPreviewMode && <span className="demo-pill">Sample Preview Data</span>}
           <button type="button" className="btn-primary" onClick={handleOpenAdd}>
             <Plus size={16} aria-hidden="true" />
             <span>Add Institution</span>
@@ -196,11 +199,24 @@ export const DepartmentsPage: React.FC = () => {
               onChange={(e) => setTerritoryFilter(e.target.value)}
             >
               <option value="">All Territories</option>
-              {territories.map((t) => (
-                <option key={t.territoryId} value={String(t.territoryId)}>
-                  {t.territoryName}
-                </option>
-              ))}
+              {districtTerritories.length > 0 && (
+                <optgroup label="Districts & Localities">
+                  {districtTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {provinceTerritories.length > 0 && (
+                <optgroup label="Provinces">
+                  {provinceTerritories.map((t) => (
+                    <option key={t.territoryId} value={String(t.territoryId)}>
+                      {t.territoryName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
