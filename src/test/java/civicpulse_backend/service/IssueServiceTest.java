@@ -215,4 +215,50 @@ class IssueServiceTest {
         assertEquals(1, nearby.getTotalElements());
         assertEquals(2L, nearby.getContent().get(0).getIssueId());
     }
+
+    @Test
+    void shouldCreateIssueWithActiveTerritory() {
+        Territory activeTerritory = new Territory("Galle Town", "CUSTOM", null, "{}");
+        activeTerritory.setTerritoryId(5L);
+        activeTerritory.setIsActive(true);
+
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Blocked drain");
+        request.setDescription("Drain blocked near fort");
+        request.setCategoryId(1L);
+        request.setTerritoryId(5L);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(territoryRepository.findById(5L)).thenReturn(Optional.of(activeTerritory));
+        when(statusService.getOrCreateStatus(eq("REPORTED"), anyString())).thenReturn(reportedStatus);
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> {
+            Issue saved = inv.getArgument(0);
+            saved.setIssueId(88L);
+            return saved;
+        });
+
+        IssueResponse response = issueService.createIssue(request);
+        assertEquals(5L, response.getTerritoryId());
+    }
+
+    @Test
+    void shouldRejectIssueWithInactiveTerritory() {
+        Territory inactiveTerritory = new Territory("Draft Zone", "CUSTOM", null, "{}");
+        inactiveTerritory.setTerritoryId(6L);
+        inactiveTerritory.setIsActive(false);
+
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Pothole");
+        request.setDescription("Near junction");
+        request.setCategoryId(1L);
+        request.setTerritoryId(6L);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(territoryRepository.findById(6L)).thenReturn(Optional.of(inactiveTerritory));
+
+        assertThrows(IllegalArgumentException.class, () -> issueService.createIssue(request));
+        verify(issueRepository, never()).save(any());
+    }
 }

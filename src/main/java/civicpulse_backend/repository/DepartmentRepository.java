@@ -11,6 +11,8 @@ import java.util.Optional;
 public interface DepartmentRepository extends JpaRepository<Department, Long> {
     List<Department> findByTerritory_TerritoryId(Long territoryId);
 
+    boolean existsByTerritory_TerritoryId(Long territoryId);
+
     List<Department> findByDepartmentNameIgnoreCase(String departmentName);
 
     Optional<Department> findByOfficialUser_UserId(Long userId);

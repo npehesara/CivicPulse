@@ -82,6 +82,9 @@ public class IssueService {
         if (request.getTerritoryId() != null) {
             Territory territory = territoryRepository.findById(request.getTerritoryId())
                     .orElseThrow(() -> new ResourceNotFoundException("Territory not found with id: " + request.getTerritoryId()));
+            if (!Boolean.TRUE.equals(territory.getIsActive())) {
+                throw new IllegalArgumentException("Selected territory is not active");
+            }
             issue.setTerritory(territory);
         }
 
@@ -242,6 +245,9 @@ public class IssueService {
         if (request.getTerritoryId() != null) {
             Territory territory = territoryRepository.findById(request.getTerritoryId())
                     .orElseThrow(() -> new ResourceNotFoundException("Territory not found with id: " + request.getTerritoryId()));
+            if (!Boolean.TRUE.equals(territory.getIsActive())) {
+                throw new IllegalArgumentException("Selected territory is not active");
+            }
             issue.setTerritory(territory);
         }
 

@@ -13,6 +13,10 @@ public class TerritoryRequest {
 
     private String boundaryGeometry;
 
+    private Boolean clearBoundary;
+
+    private Boolean isActive;
+
     public TerritoryRequest() {
     }
 
@@ -53,5 +57,21 @@ public class TerritoryRequest {
 
     public void setBoundaryGeometry(String boundaryGeometry) {
         this.boundaryGeometry = boundaryGeometry;
+    }
+
+    public Boolean getClearBoundary() {
+        return clearBoundary;
+    }
+
+    public void setClearBoundary(Boolean clearBoundary) {
+        this.clearBoundary = clearBoundary;
+    }
+
+    public Boolean getIsActive() {
+        return isActive;
+    }
+
+    public void setIsActive(Boolean isActive) {
+        this.isActive = isActive;
     }
 }

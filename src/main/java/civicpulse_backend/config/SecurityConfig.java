@@ -347,7 +347,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/territories").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/territories", "/api/territories/lookup").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/login", DEPARTMENT_LOGIN_PATH).permitAll()
                         .requestMatchers("/error").permitAll()

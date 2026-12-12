@@ -11,6 +11,7 @@ public class TerritoryResponse {
     private Long parentTerritoryId;
     private String parentTerritoryName;
     private String boundaryGeometry;
+    private Boolean isActive;
     private LocalDateTime createdAt;
 
     public TerritoryResponse() {
@@ -27,6 +28,18 @@ public class TerritoryResponse {
             response.setParentTerritoryName(territory.getParentTerritory().getTerritoryName());
         }
         response.setBoundaryGeometry(territory.getBoundaryGeometry());
+        response.setIsActive(Boolean.TRUE.equals(territory.getIsActive()));
+        response.setCreatedAt(territory.getCreatedAt());
+        return response;
+    }
+
+    public static TerritoryResponse fromSummaryEntity(Territory territory) {
+        if (territory == null) return null;
+        TerritoryResponse response = new TerritoryResponse();
+        response.setTerritoryId(territory.getTerritoryId());
+        response.setTerritoryName(territory.getTerritoryName());
+        response.setTerritoryType(territory.getTerritoryType());
+        response.setIsActive(Boolean.TRUE.equals(territory.getIsActive()));
         response.setCreatedAt(territory.getCreatedAt());
         return response;
     }
@@ -77,6 +90,14 @@ public class TerritoryResponse {
 
     public void setBoundaryGeometry(String boundaryGeometry) {
         this.boundaryGeometry = boundaryGeometry;
+    }
+
+    public Boolean getIsActive() {
+        return isActive;
+    }
+
+    public void setIsActive(Boolean isActive) {
+        this.isActive = isActive;
     }
 
     public LocalDateTime getCreatedAt() {

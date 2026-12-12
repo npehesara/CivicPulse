@@ -37,11 +37,20 @@ public class TerritoryController {
     @GetMapping("/admin")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<TerritoryResponse>> getAllTerritoriesForAdmin() {
-        List<TerritoryResponse> response = territoryService.getAllTerritories();
+        List<TerritoryResponse> response = territoryService.getAllTerritoriesForAdmin();
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/lookup")
+    public ResponseEntity<TerritoryResponse> lookupTerritoryByCoordinates(
+            @RequestParam Double latitude,
+            @RequestParam Double longitude) {
+        TerritoryResponse response = territoryService.lookupTerritoryByCoordinates(latitude, longitude);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/{id:\\d+}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TerritoryResponse> getTerritoryById(@PathVariable Long id) {
         TerritoryResponse response = territoryService.getTerritoryById(id);
         return ResponseEntity.ok(response);

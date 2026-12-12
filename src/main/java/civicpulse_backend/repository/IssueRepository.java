@@ -13,6 +13,7 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
     List<Issue> findByUser_UserId(Long userId);
     List<Issue> findByDepartment_DepartmentId(Long departmentId);
     List<Issue> findByTerritory_TerritoryId(Long territoryId);
+    boolean existsByTerritory_TerritoryId(Long territoryId);
     long countByUser_UserId(Long userId);
     long countByUser_UserIdAndVisibility(Long userId, Visibility visibility);
 }
