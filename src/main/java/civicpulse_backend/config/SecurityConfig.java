@@ -352,6 +352,7 @@ public class SecurityConfig {
                         .requestMatchers("/login", DEPARTMENT_LOGIN_PATH).permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/oauth2/**", "/.well-known/**").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
                 .requestCache(cache -> cache.requestCache(requestCache()))
                 .formLogin(form -> form
