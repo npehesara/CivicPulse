@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface IssueImageRepository extends JpaRepository<IssueImage, Long> {
     List<IssueImage> findByIssue_IssueId(Long issueId);
+    long countByIssue_IssueId(Long issueId);
 }

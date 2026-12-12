@@ -18,6 +18,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -51,6 +53,10 @@ class IssueServiceTest {
     private CommentRepository commentRepository;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private TerritoryService territoryService;
+    @Mock
+    private IssueImageService issueImageService;
     @Mock
     private SecurityUtils securityUtils;
 
@@ -217,14 +223,132 @@ class IssueServiceTest {
     }
 
     @Test
-    void shouldCreateIssueWithActiveTerritory() {
-        Territory activeTerritory = new Territory("Galle Town", "CUSTOM", null, "{}");
+    void shouldCreateIssueWithCoordinatesAndValidDepartmentAndNotifyOfficial() {
+        Territory colombo = new Territory("Colombo", "DISTRICT", null, "{}");
+        colombo.setTerritoryId(1L);
+        colombo.setIsActive(true);
+
+        User official = new User("Works Official", "works@civicpulse.gov", "hash", null, Role.OFFICIAL, AccountStatus.ACTIVE);
+        official.setUserId(50L);
+
+        Department dept = new Department("Public Works", "Roads", "011", "works@civicpulse.gov", colombo);
+        dept.setDepartmentId(10L);
+        dept.setOfficialUser(official);
+
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Broken streetlight");
+        request.setDescription("Streetlight out at junction");
+        request.setCategoryId(1L);
+        request.setLatitude(6.9271);
+        request.setLongitude(79.8612);
+        request.setLocationPoint("Colombo Fort");
+        request.setDepartmentId(10L);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(territoryService.resolveTerritoryForCoordinates(6.9271, 79.8612)).thenReturn(colombo);
+        when(departmentRepository.findById(10L)).thenReturn(Optional.of(dept));
+        when(statusService.getOrCreateStatus(eq("REPORTED"), anyString())).thenReturn(reportedStatus);
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> {
+            Issue saved = inv.getArgument(0);
+            saved.setIssueId(77L);
+            return saved;
+        });
+
+        IssueResponse response = issueService.createIssue(request);
+
+        assertEquals(1L, response.getTerritoryId());
+        assertEquals(10L, response.getDepartmentId());
+        assertEquals(Severity.MEDIUM, response.getSeverity());
+        verify(notificationService).createNotification(eq(official), any(Issue.class), anyString(), anyString(), eq(NotificationType.ISSUE_CREATED));
+    }
+
+    @Test
+    void shouldRejectDepartmentFromDifferentTerritory() {
+        Territory colombo = new Territory("Colombo", "DISTRICT", null, "{}");
+        colombo.setTerritoryId(1L);
+        colombo.setIsActive(true);
+        Territory kandy = new Territory("Kandy", "DISTRICT", null, "{}");
+        kandy.setTerritoryId(4L);
+
+        Department kandyDept = new Department("Kandy Water", "Water", "081", "water@kandy.gov", kandy);
+        kandyDept.setDepartmentId(20L);
+
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Water leak");
+        request.setDescription("Main pipe leak");
+        request.setCategoryId(1L);
+        request.setLatitude(6.9271);
+        request.setLongitude(79.8612);
+        request.setDepartmentId(20L);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(territoryService.resolveTerritoryForCoordinates(6.9271, 79.8612)).thenReturn(colombo);
+        when(departmentRepository.findById(20L)).thenReturn(Optional.of(kandyDept));
+
+        assertThrows(IllegalArgumentException.class, () -> issueService.createIssue(request));
+        verify(issueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectCreateIssueWithMoreThanFiveImages() {
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Flooded road");
+        request.setDescription("Heavy flooding");
+        request.setCategoryId(1L);
+
+        List<MultipartFile> sixImages = List.of(
+                new MockMultipartFile("images", "1.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "2.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "3.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "4.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "5.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "6.jpg", "image/jpeg", new byte[]{1})
+        );
+
+        assertThrows(IllegalArgumentException.class,
+                () -> issueService.createIssueWithImages(request, sixImages));
+        verify(issueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldCreateIssueWithZeroAndFiveImages() {
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Pothole");
+        request.setDescription("Large pothole");
+        request.setCategoryId(1L);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(statusService.getOrCreateStatus(eq("REPORTED"), anyString())).thenReturn(reportedStatus);
+        when(issueRepository.save(any(Issue.class))).thenReturn(issue);
+
+        IssueResponse zeroRes = issueService.createIssueWithImages(request, List.of());
+        assertNotNull(zeroRes);
+        verify(issueImageService, never()).uploadIssueImages(any(), any());
+
+        List<MultipartFile> fiveImages = List.of(
+                new MockMultipartFile("images", "1.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "2.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "3.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "4.jpg", "image/jpeg", new byte[]{1}),
+                new MockMultipartFile("images", "5.jpg", "image/jpeg", new byte[]{1})
+        );
+        IssueResponse fiveRes = issueService.createIssueWithImages(request, fiveImages);
+        assertNotNull(fiveRes);
+        verify(issueImageService).uploadIssueImages(1L, fiveImages);
+    }
+
+    @Test
+    void shouldCreateIssueWithActiveExplicitTerritoryWithoutGps() {
+        Territory activeTerritory = new Territory("Unawatuna", "CUSTOM", null, "{}");
         activeTerritory.setTerritoryId(5L);
         activeTerritory.setIsActive(true);
 
         CreateIssueRequest request = new CreateIssueRequest();
-        request.setTitle("Blocked drain");
-        request.setDescription("Drain blocked near fort");
+        request.setTitle("Street drain blocked");
+        request.setDescription("Drain blocked near beach road");
         request.setCategoryId(1L);
         request.setTerritoryId(5L);
 
@@ -243,7 +367,7 @@ class IssueServiceTest {
     }
 
     @Test
-    void shouldRejectIssueWithInactiveTerritory() {
+    void shouldRejectInactiveExplicitTerritoryWithoutGps() {
         Territory inactiveTerritory = new Territory("Draft Zone", "CUSTOM", null, "{}");
         inactiveTerritory.setTerritoryId(6L);
         inactiveTerritory.setIsActive(false);
@@ -257,6 +381,27 @@ class IssueServiceTest {
         when(securityUtils.getCurrentUser()).thenReturn(user);
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
         when(territoryRepository.findById(6L)).thenReturn(Optional.of(inactiveTerritory));
+
+        assertThrows(IllegalArgumentException.class, () -> issueService.createIssue(request));
+        verify(issueRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectInactiveTerritoryReturnedForGpsCoordinates() {
+        Territory inactiveTerritory = new Territory("Draft Zone", "CUSTOM", null, "{}");
+        inactiveTerritory.setTerritoryId(6L);
+        inactiveTerritory.setIsActive(false);
+
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Pothole");
+        request.setDescription("Near junction");
+        request.setCategoryId(1L);
+        request.setLatitude(6.90);
+        request.setLongitude(79.85);
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(territoryService.resolveTerritoryForCoordinates(6.90, 79.85)).thenReturn(inactiveTerritory);
 
         assertThrows(IllegalArgumentException.class, () -> issueService.createIssue(request));
         verify(issueRepository, never()).save(any());

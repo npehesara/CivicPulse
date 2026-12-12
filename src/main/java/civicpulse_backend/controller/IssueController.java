@@ -12,8 +12,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/issues")
@@ -28,6 +32,14 @@ public class IssueController {
     @PostMapping
     public ResponseEntity<IssueResponse> createIssue(@Valid @RequestBody CreateIssueRequest request) {
         IssueResponse response = issueService.createIssue(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping(value = "/with-images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<IssueResponse> createIssueWithImages(
+            @RequestPart("issue") @Valid CreateIssueRequest request,
+            @RequestPart(value = "images", required = false) List<MultipartFile> images) {
+        IssueResponse response = issueService.createIssueWithImages(request, images);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

@@ -14,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -32,6 +33,8 @@ public class IssueService {
     private final UpvoteRepository upvoteRepository;
     private final CommentRepository commentRepository;
     private final NotificationService notificationService;
+    private final TerritoryService territoryService;
+    private final IssueImageService issueImageService;
     private final SecurityUtils securityUtils;
 
     public IssueService(IssueRepository issueRepository,
@@ -44,6 +47,8 @@ public class IssueService {
                         UpvoteRepository upvoteRepository,
                         CommentRepository commentRepository,
                         NotificationService notificationService,
+                        TerritoryService territoryService,
+                        IssueImageService issueImageService,
                         SecurityUtils securityUtils) {
         this.issueRepository = issueRepository;
         this.categoryRepository = categoryRepository;
@@ -55,6 +60,8 @@ public class IssueService {
         this.upvoteRepository = upvoteRepository;
         this.commentRepository = commentRepository;
         this.notificationService = notificationService;
+        this.territoryService = territoryService;
+        this.issueImageService = issueImageService;
         this.securityUtils = securityUtils;
     }
 
@@ -73,7 +80,9 @@ public class IssueService {
         issue.setDescription(request.getDescription().trim());
         issue.setLatitude(request.getLatitude());
         issue.setLongitude(request.getLongitude());
-        issue.setLocationPoint(request.getLocationPoint());
+        issue.setLocationPoint(request.getLocationPoint() != null && !request.getLocationPoint().isBlank()
+                ? request.getLocationPoint().trim()
+                : null);
         issue.setVisibility(request.getVisibility() != null ? request.getVisibility() : Visibility.PUBLIC);
         issue.setSeverity(request.getSeverity() != null ? request.getSeverity() : Severity.MEDIUM);
         issue.setIsTransitReport(request.getIsTransitReport() != null ? request.getIsTransitReport() : false);
@@ -82,7 +91,24 @@ public class IssueService {
         issue.setCreatedAt(LocalDateTime.now());
         issue.setUpdatedAt(LocalDateTime.now());
 
-        if (request.getTerritoryId() != null) {
+        boolean hasLat = request.getLatitude() != null;
+        boolean hasLng = request.getLongitude() != null;
+        if (hasLat != hasLng) {
+            throw new IllegalArgumentException("Both latitude and longitude must be provided together");
+        }
+
+        if (hasLat) {
+            Territory resolvedTerritory = territoryService.resolveTerritoryForCoordinates(
+                    request.getLatitude(), request.getLongitude());
+            if (!Boolean.TRUE.equals(resolvedTerritory.getIsActive())) {
+                throw new IllegalArgumentException("Selected territory is not active");
+            }
+            if (request.getTerritoryId() != null
+                    && !request.getTerritoryId().equals(resolvedTerritory.getTerritoryId())) {
+                throw new IllegalArgumentException("Provided territory does not match the selected coordinates");
+            }
+            issue.setTerritory(resolvedTerritory);
+        } else if (request.getTerritoryId() != null) {
             Territory territory = territoryRepository.findById(request.getTerritoryId())
                     .orElseThrow(() -> new ResourceNotFoundException("Territory not found with id: " + request.getTerritoryId()));
             if (!Boolean.TRUE.equals(territory.getIsActive())) {
@@ -91,10 +117,16 @@ public class IssueService {
             issue.setTerritory(territory);
         }
 
+        Department selectedDepartment = null;
         if (request.getDepartmentId() != null) {
-            Department department = departmentRepository.findById(request.getDepartmentId())
+            selectedDepartment = departmentRepository.findById(request.getDepartmentId())
                     .orElseThrow(() -> new ResourceNotFoundException("Department not found with id: " + request.getDepartmentId()));
-            issue.setDepartment(department);
+            if (issue.getTerritory() == null
+                    || selectedDepartment.getTerritory() == null
+                    || !selectedDepartment.getTerritory().getTerritoryId().equals(issue.getTerritory().getTerritoryId())) {
+                throw new IllegalArgumentException("Selected department does not belong to the detected territory");
+            }
+            issue.setDepartment(selectedDepartment);
         }
 
         IssueStatus reportedStatus = statusService.getOrCreateStatus("REPORTED", "Issue reported by citizen");
@@ -106,7 +138,7 @@ public class IssueService {
         Moderation moderation = new Moderation(savedIssue);
         moderationRepository.save(moderation);
 
-        // Send submission notification
+        // Send submission notification to citizen
         notificationService.createNotification(
                 currentUser,
                 savedIssue,
@@ -115,7 +147,36 @@ public class IssueService {
                 NotificationType.ISSUE_CREATED
         );
 
+        // Notify selected department official if linked
+        if (selectedDepartment != null && selectedDepartment.getOfficialUser() != null) {
+            notificationService.createNotification(
+                    selectedDepartment.getOfficialUser(),
+                    savedIssue,
+                    "New Issue Reported",
+                    "A new issue '" + savedIssue.getTitle() + "' was reported for " + selectedDepartment.getDepartmentName() + ".",
+                    NotificationType.ISSUE_CREATED
+            );
+        }
+
         return IssueResponse.fromEntity(savedIssue, 0L, 0L);
+    }
+
+    @Transactional
+    public IssueResponse createIssueWithImages(CreateIssueRequest request, List<MultipartFile> images) {
+        List<MultipartFile> nonEmptyImages = images == null
+                ? List.of()
+                : images.stream().filter(f -> f != null && !f.isEmpty()).toList();
+
+        if (nonEmptyImages.size() > IssueImageService.MAX_IMAGES_PER_ISSUE) {
+            throw new IllegalArgumentException(
+                    "An issue can have at most " + IssueImageService.MAX_IMAGES_PER_ISSUE + " evidence images");
+        }
+
+        IssueResponse created = createIssue(request);
+        if (!nonEmptyImages.isEmpty()) {
+            issueImageService.uploadIssueImages(created.getIssueId(), nonEmptyImages);
+        }
+        return created;
     }
 
     @Transactional(readOnly = true)
@@ -248,9 +309,6 @@ public class IssueService {
         if (request.getTerritoryId() != null) {
             Territory territory = territoryRepository.findById(request.getTerritoryId())
                     .orElseThrow(() -> new ResourceNotFoundException("Territory not found with id: " + request.getTerritoryId()));
-            if (!Boolean.TRUE.equals(territory.getIsActive())) {
-                throw new IllegalArgumentException("Selected territory is not active");
-            }
             issue.setTerritory(territory);
         }
 

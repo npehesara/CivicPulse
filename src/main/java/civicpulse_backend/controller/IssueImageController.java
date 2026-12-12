@@ -5,9 +5,12 @@ import civicpulse_backend.dto.image.ImageResponse;
 import civicpulse_backend.service.IssueImageService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @RestController
@@ -23,6 +26,22 @@ public class IssueImageController {
     @PostMapping
     public ResponseEntity<ImageResponse> addImageToIssue(@PathVariable Long issueId, @Valid @RequestBody CreateImageRequest request) {
         ImageResponse response = imageService.addImageToIssue(issueId, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<List<ImageResponse>> uploadImagesToIssue(
+            @PathVariable Long issueId,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @RequestParam(value = "file", required = false) MultipartFile file) {
+        List<MultipartFile> effectiveFiles = new ArrayList<>();
+        if (files != null) {
+            effectiveFiles.addAll(files);
+        }
+        if (file != null && !file.isEmpty()) {
+            effectiveFiles.add(file);
+        }
+        List<ImageResponse> response = imageService.uploadIssueImages(issueId, effectiveFiles);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
