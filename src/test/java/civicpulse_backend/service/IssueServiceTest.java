@@ -261,4 +261,24 @@ class IssueServiceTest {
         assertThrows(IllegalArgumentException.class, () -> issueService.createIssue(request));
         verify(issueRepository, never()).save(any());
     }
+
+    @Test
+    void shouldCreateIssueWithoutCategory() {
+        CreateIssueRequest request = new CreateIssueRequest();
+        request.setTitle("Broken streetlight");
+        request.setDescription("Dark street near fort");
+
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(statusService.getOrCreateStatus(eq("REPORTED"), anyString())).thenReturn(reportedStatus);
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> {
+            Issue saved = inv.getArgument(0);
+            saved.setIssueId(99L);
+            return saved;
+        });
+
+        IssueResponse response = issueService.createIssue(request);
+        assertEquals(99L, response.getIssueId());
+        assertNull(response.getCategoryId());
+        assertNull(response.getCategoryName());
+    }
 }

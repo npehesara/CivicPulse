@@ -62,8 +62,11 @@ public class IssueService {
     public IssueResponse createIssue(CreateIssueRequest request) {
         User currentUser = securityUtils.getCurrentUser();
 
-        IssueCategory category = categoryRepository.findById(request.getCategoryId())
-                .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + request.getCategoryId()));
+        IssueCategory category = null;
+        if (request.getCategoryId() != null) {
+            category = categoryRepository.findById(request.getCategoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found with id: " + request.getCategoryId()));
+        }
 
         Issue issue = new Issue();
         issue.setTitle(request.getTitle().trim());

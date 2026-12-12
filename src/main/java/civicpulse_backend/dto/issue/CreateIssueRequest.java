@@ -3,7 +3,6 @@ package civicpulse_backend.dto.issue;
 import civicpulse_backend.entity.Severity;
 import civicpulse_backend.entity.Visibility;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public class CreateIssueRequest {
@@ -27,7 +26,6 @@ public class CreateIssueRequest {
 
     private Boolean isTransitReport;
 
-    @NotNull(message = "Category ID is required")
     private Long categoryId;
 
     private Long territoryId;
