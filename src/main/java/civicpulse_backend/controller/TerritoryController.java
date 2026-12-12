@@ -34,20 +34,27 @@ public class TerritoryController {
         return ResponseEntity.ok(response);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<TerritoryResponse>> getAllTerritoriesForAdmin() {
+        List<TerritoryResponse> response = territoryService.getAllTerritories();
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/{id:\\d+}")
     public ResponseEntity<TerritoryResponse> getTerritoryById(@PathVariable Long id) {
         TerritoryResponse response = territoryService.getTerritoryById(id);
         return ResponseEntity.ok(response);
     }
 
-    @PutMapping("/{id}")
+    @PutMapping("/{id:\\d+}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TerritoryResponse> updateTerritory(@PathVariable Long id, @Valid @RequestBody TerritoryRequest request) {
         TerritoryResponse response = territoryService.updateTerritory(id, request);
         return ResponseEntity.ok(response);
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{id:\\d+}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteTerritory(@PathVariable Long id) {
         territoryService.deleteTerritory(id);
