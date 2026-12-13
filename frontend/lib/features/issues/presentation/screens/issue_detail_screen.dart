@@ -5,6 +5,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../authentication/presentation/controllers/auth_controller.dart';
 import '../../../users/presentation/screens/public_profile_screen.dart';
+import '../../data/models/resolution_model.dart';
 import '../../data/repositories/issue_repository.dart';
 import '../controllers/issue_controller.dart';
 import '../controllers/issue_detail_controller.dart';
@@ -307,6 +308,16 @@ class _IssueDetailScreenState extends State<IssueDetailScreen> {
                                               ),
                                             ],
 
+                                            if ((issue.statusName ?? '').toUpperCase() == 'RESOLVED' &&
+                                                controller.resolution != null) ...[
+                                              const SizedBox(height: 16),
+                                              _DepartmentCompletionSection(
+                                                resolution: controller.resolution!,
+                                                onOpenFullScreen: (urls, initialIndex) =>
+                                                    _openFullScreenGallery(context, urls, initialIndex),
+                                              ),
+                                            ],
+
                                             const SizedBox(height: 16),
                                             const Divider(color: AppColors.divider),
                                             const SizedBox(height: 8),
@@ -541,6 +552,202 @@ class _IssueDetailScreenState extends State<IssueDetailScreen> {
         width: double.infinity,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      ),
+    );
+  }
+
+  void _openFullScreenGallery(BuildContext context, List<String> urls, int initialIndex) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (dialogCtx) {
+        final pageCtrl = PageController(initialPage: initialIndex);
+        return Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: StatefulBuilder(
+            builder: (ctx, setModalState) {
+              var currentIndex = initialIndex;
+              return Stack(
+                children: [
+                  PageView.builder(
+                    controller: pageCtrl,
+                    itemCount: urls.length,
+                    onPageChanged: (idx) => setModalState(() => currentIndex = idx),
+                    itemBuilder: (_, idx) => InteractiveViewer(
+                      minScale: 0.8,
+                      maxScale: 4.0,
+                      child: Center(
+                        child: Image.network(
+                          urls[idx],
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white54,
+                            size: 48,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    right: 16,
+                    child: SafeArea(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'Department Completion Photos (${currentIndex + 1}/${urls.length})',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(dialogCtx).pop(),
+                            icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DepartmentCompletionSection extends StatefulWidget {
+  final ResolutionModel resolution;
+  final void Function(List<String> urls, int initialIndex) onOpenFullScreen;
+
+  const _DepartmentCompletionSection({
+    required this.resolution,
+    required this.onOpenFullScreen,
+  });
+
+  @override
+  State<_DepartmentCompletionSection> createState() => _DepartmentCompletionSectionState();
+}
+
+class _DepartmentCompletionSectionState extends State<_DepartmentCompletionSection> {
+  final PageController _pageController = PageController();
+  int _activePage = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final urls = widget.resolution.allPhotoUrls;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.successBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.successBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.verified_rounded, color: AppColors.success, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Department Completion Photos',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          if (widget.resolution.resolutionDescription.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              widget.resolution.resolutionDescription,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
+            ),
+          ],
+          if (urls.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 210,
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    controller: _pageController,
+                    itemCount: urls.length,
+                    onPageChanged: (index) => setState(() => _activePage = index),
+                    itemBuilder: (_, index) => GestureDetector(
+                      onTap: () => widget.onOpenFullScreen(urls, index),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          urls[index],
+                          width: double.infinity,
+                          height: 210,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const Center(
+                            child: Icon(Icons.broken_image_outlined, color: AppColors.textMuted),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (urls.length > 1)
+                    Positioned(
+                      bottom: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          '${_activePage + 1} / ${urls.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Tap photo to view full screen',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+            ),
+          ],
+        ],
       ),
     );
   }

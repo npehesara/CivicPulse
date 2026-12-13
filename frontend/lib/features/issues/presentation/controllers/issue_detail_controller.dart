@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/models/issue_model.dart';
+import '../../data/models/resolution_model.dart';
 import '../../data/repositories/issue_repository.dart';
 
 class IssueDetailController extends ChangeNotifier {
@@ -14,12 +15,14 @@ class IssueDetailController extends ChangeNotifier {
   });
 
   IssueModel? _issue;
+  ResolutionModel? _resolution;
   List<CommentModel> _comments = [];
   bool _isLoading = false;
   bool _isSubmittingComment = false;
   String? _errorMessage;
 
   IssueModel? get issue => _issue;
+  ResolutionModel? get resolution => _resolution;
   List<CommentModel> get comments => _comments;
   bool get isLoading => _isLoading;
   bool get isSubmittingComment => _isSubmittingComment;
@@ -33,7 +36,16 @@ class IssueDetailController extends ChangeNotifier {
     try {
       final fetchedIssue = await issueRepository.getIssueById(issueId);
       final fetchedComments = await issueRepository.getComments(issueId);
+      ResolutionModel? fetchedResolution;
+      if ((fetchedIssue.statusName ?? '').toUpperCase() == 'RESOLVED') {
+        try {
+          fetchedResolution = await issueRepository.getIssueResolution(issueId);
+        } catch (_) {
+          fetchedResolution = null;
+        }
+      }
       _issue = fetchedIssue;
+      _resolution = fetchedResolution;
       _comments = fetchedComments;
     } on ApiException catch (e) {
       _errorMessage = e.message;

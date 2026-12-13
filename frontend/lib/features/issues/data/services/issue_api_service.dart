@@ -3,12 +3,14 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../models/category_model.dart';
 import '../models/comment_model.dart';
 import '../models/department_model.dart';
 import '../models/issue_image_model.dart';
 import '../models/issue_model.dart';
+import '../models/resolution_model.dart';
 import '../models/status_model.dart';
 import '../models/territory_model.dart';
 
@@ -166,6 +168,19 @@ class IssueApiService {
 
   Future<void> deleteIssue(int id) async {
     await apiClient.delete(ApiConstants.issueDetailEndpoint(id));
+  }
+
+  Future<ResolutionModel?> getIssueResolution(int issueId) async {
+    try {
+      final response = await apiClient.get('/api/issues/$issueId/resolution');
+      if (response is Map<String, dynamic>) {
+        return ResolutionModel.fromJson(response);
+      }
+      return null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   Future<List<CategoryModel>> getCategories() async {

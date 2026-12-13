@@ -4,6 +4,7 @@ import '../models/comment_model.dart';
 import '../models/department_model.dart';
 import '../models/issue_image_model.dart';
 import '../models/issue_model.dart';
+import '../models/resolution_model.dart';
 import '../models/status_model.dart';
 import '../models/territory_model.dart';
 import '../services/issue_api_service.dart';
@@ -40,6 +41,7 @@ abstract class IssueRepository {
   );
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body);
   Future<void> deleteIssue(int id);
+  Future<ResolutionModel?> getIssueResolution(int issueId);
   Future<List<CategoryModel>> getCategories();
   Future<List<TerritoryModel>> getTerritories();
   Future<TerritoryModel> lookupTerritoryByCoordinates({
@@ -130,6 +132,9 @@ class IssueRepositoryImpl implements IssueRepository {
 
   @override
   Future<void> deleteIssue(int id) => apiService.deleteIssue(id);
+
+  @override
+  Future<ResolutionModel?> getIssueResolution(int issueId) => apiService.getIssueResolution(issueId);
 
   @override
   Future<List<CategoryModel>> getCategories() => apiService.getCategories();

@@ -13,6 +13,7 @@ import 'package:civicpulse_frontend/features/issues/data/models/issue_image_mode
 import 'package:civicpulse_frontend/features/issues/data/models/issue_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/status_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/territory_model.dart';
+import 'package:civicpulse_frontend/features/issues/data/models/resolution_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/repositories/issue_repository.dart';
 import 'package:civicpulse_frontend/features/messages/data/models/conversation_model.dart';
 import 'package:civicpulse_frontend/features/messages/data/models/message_model.dart';
@@ -129,6 +130,9 @@ class MockIssueRepository implements IssueRepository {
 
   @override
   Future<void> deleteIssue(int id) async {}
+
+  @override
+  Future<ResolutionModel?> getIssueResolution(int issueId) async => null;
   @override
   Future<List<CategoryModel>> getCategories() async => [];
   @override

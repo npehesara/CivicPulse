@@ -5,6 +5,7 @@ import 'package:civicpulse_frontend/features/issues/data/models/comment_model.da
 import 'package:civicpulse_frontend/features/issues/data/models/department_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/issue_image_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/issue_model.dart';
+import 'package:civicpulse_frontend/features/issues/data/models/resolution_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/status_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/territory_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/repositories/issue_repository.dart';
@@ -81,6 +82,9 @@ class StubIssueRepository implements IssueRepository {
 
   @override
   Future<void> deleteIssue(int id) async {}
+
+  @override
+  Future<ResolutionModel?> getIssueResolution(int issueId) async => null;
   @override
   Future<List<CategoryModel>> getCategories() async => [];
   @override

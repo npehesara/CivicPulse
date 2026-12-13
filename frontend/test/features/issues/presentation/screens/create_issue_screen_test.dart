@@ -6,6 +6,7 @@ import 'package:civicpulse_frontend/features/issues/data/models/comment_model.da
 import 'package:civicpulse_frontend/features/issues/data/models/department_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/issue_image_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/issue_model.dart';
+import 'package:civicpulse_frontend/features/issues/data/models/resolution_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/status_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/territory_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/repositories/issue_repository.dart';
@@ -166,6 +167,9 @@ class _FakeIssueRepository implements IssueRepository {
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body) => throw UnimplementedError();
   @override
   Future<void> deleteIssue(int id) => throw UnimplementedError();
+
+  @override
+  Future<ResolutionModel?> getIssueResolution(int issueId) async => null;
   @override
   Future<List<CommentModel>> getComments(int issueId) => throw UnimplementedError();
   @override
