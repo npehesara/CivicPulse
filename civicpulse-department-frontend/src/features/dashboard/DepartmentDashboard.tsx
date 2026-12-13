@@ -9,6 +9,7 @@ import {
   FileDown,
   Filter,
   History,
+  KeyRound,
   LogOut,
   Map as MapIcon,
   MapPin,
@@ -84,6 +85,8 @@ export const DepartmentDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [downloadingReport, setDownloadingReport] = useState(false);
+  const [launchingPasswordChange, setLaunchingPasswordChange] = useState(false);
+  const [showPasswordChangeNotice, setShowPasswordChangeNotice] = useState(false);
   const [errorBanner, setErrorBanner] = useState('');
   const [toastFeedback, setToastFeedback] = useState('');
   const [busyIssueId, setBusyIssueId] = useState<number | null>(null);
@@ -331,6 +334,27 @@ export const DepartmentDashboard: React.FC = () => {
       syncSeenIssuesAndAlerts,
     ]
   );
+
+  const handleChangePassword = async () => {
+    if (launchingPasswordChange) return;
+    setErrorBanner('');
+    setLaunchingPasswordChange(true);
+    try {
+      const res = await departmentApi.launchChangePassword();
+      if (!res?.launchUrl) {
+        throw new Error('Backend did not return a password change URL.');
+      }
+      window.open(res.launchUrl, '_blank', 'noopener,noreferrer');
+      setShowProfileModal(false);
+      setShowPasswordChangeNotice(true);
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : 'Unable to open hosted password change page.'
+      );
+    } finally {
+      setLaunchingPasswordChange(false);
+    }
+  };
 
   useEffect(() => {
     const initialTimer = window.setTimeout(() => {
@@ -644,6 +668,18 @@ export const DepartmentDashboard: React.FC = () => {
             <Settings size={15} aria-hidden="true" />
             <span>Edit Department Details</span>
           </button>
+
+          {!isAdmin && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void handleChangePassword()}
+              disabled={launchingPasswordChange}
+            >
+              <KeyRound size={15} aria-hidden="true" />
+              <span>{launchingPasswordChange ? 'Opening...' : 'Change Password'}</span>
+            </button>
+          )}
 
           <button type="button" onClick={() => void switchAccount()} className="btn-secondary">
             <RefreshCw size={15} aria-hidden="true" />
@@ -1091,6 +1127,7 @@ export const DepartmentDashboard: React.FC = () => {
           department={activeDepartment}
           territories={territories}
           isAdmin={isAdmin}
+          onChangePassword={!isAdmin ? () => void handleChangePassword() : undefined}
           onClose={() => setShowProfileModal(false)}
           onSaved={(updatedProfile, updatedDept) => {
             setProfile(updatedProfile);
@@ -1102,6 +1139,46 @@ export const DepartmentDashboard: React.FC = () => {
             setToastFeedback('Department details updated.');
           }}
         />
+      )}
+
+      {showPasswordChangeNotice && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dept-password-notice-title"
+          onClick={() => setShowPasswordChangeNotice(false)}
+        >
+          <div className="modal-card modal-card-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 id="dept-password-notice-title">Complete Password Change</h2>
+            </div>
+            <div className="modal-body">
+              <p>
+                Complete your password change on the CivicPulse page opened in your browser. Once
+                updated, your existing sessions are signed out and you must sign in again with
+                your new password.
+              </p>
+            </div>
+            <div className="modal-footer-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowPasswordChangeNotice(false)}
+              >
+                Not Now
+              </button>
+              <button
+                type="button"
+                className="btn-primary-action"
+                onClick={() => void logout()}
+              >
+                <LogOut size={15} aria-hidden="true" />
+                <span>Sign In Again</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

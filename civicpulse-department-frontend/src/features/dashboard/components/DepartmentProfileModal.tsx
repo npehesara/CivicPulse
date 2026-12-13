@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Camera, MapPin, Save, Trash2, X } from 'lucide-react';
+import { Building2, Camera, KeyRound, MapPin, Save, Trash2, X } from 'lucide-react';
 import { departmentApi } from '../departmentApi';
 import type {
   DepartmentResponse,
@@ -13,6 +13,7 @@ interface DepartmentProfileModalProps {
   department: DepartmentResponse | null;
   territories: TerritoryResponse[];
   isAdmin: boolean;
+  onChangePassword?: () => void;
   onClose: () => void;
   onSaved: (
     updatedProfile: UserProfileResponse,
@@ -25,6 +26,7 @@ export const DepartmentProfileModal: React.FC<DepartmentProfileModalProps> = ({
   department,
   territories,
   isAdmin,
+  onChangePassword,
   onClose,
   onSaved,
 }) => {
@@ -336,6 +338,12 @@ export const DepartmentProfileModal: React.FC<DepartmentProfileModalProps> = ({
             <button type="button" className="btn-secondary" onClick={onClose}>
               Close
             </button>
+            {onChangePassword && (
+              <button type="button" className="btn-secondary" onClick={onChangePassword}>
+                <KeyRound size={15} />
+                <span>Change Password</span>
+              </button>
+            )}
             <button type="submit" className="btn-primary-action" disabled={saving}>
               <Save size={16} />
               <span>{saving ? 'Saving...' : 'Save Department Details'}</span>

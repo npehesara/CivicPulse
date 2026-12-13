@@ -229,4 +229,10 @@ export const departmentApi = {
       method: 'PUT',
     });
   },
+
+  async launchChangePassword(): Promise<{ launchUrl: string }> {
+    return apiClient('/api/departments/me/change-password-launch', {
+      method: 'POST',
+    }) as Promise<{ launchUrl: string }>;
+  },
 };
