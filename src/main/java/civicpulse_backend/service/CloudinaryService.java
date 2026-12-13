@@ -24,9 +24,11 @@ public class CloudinaryService {
 
     public static final long MAX_PROFILE_IMAGE_SIZE = 5 * 1024 * 1024L;  // 5 MB
     public static final long MAX_ISSUE_IMAGE_SIZE = 10 * 1024 * 1024L;    // 10 MB
+    public static final long MAX_RESOLUTION_IMAGE_SIZE = 5 * 1024 * 1024L; // 5 MB
 
     public static final String FOLDER_PROFILES = "civicpulse/profiles";
     public static final String FOLDER_ISSUES = "civicpulse/issues";
+    public static final String FOLDER_RESOLUTIONS = "civicpulse/resolutions";
     public static final String REQUIRED_PUBLIC_ID_PREFIX = "civicpulse/";
 
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
@@ -37,6 +39,14 @@ public class CloudinaryService {
             "image/webp",
             "image/heic",
             "image/gif"
+    );
+
+    private static final Set<String> ALLOWED_RESOLUTION_CONTENT_TYPES = Set.of(
+            "image/jpeg",
+            "image/jpg",
+            "image/pjpeg",
+            "image/png",
+            "image/webp"
     );
 
     private final Cloudinary cloudinary;
@@ -57,6 +67,15 @@ public class CloudinaryService {
      */
     public CloudinaryUploadResult uploadIssueImage(MultipartFile file) {
         return uploadImage(file, FOLDER_ISSUES, MAX_ISSUE_IMAGE_SIZE);
+    }
+
+    /**
+     * Uploads a department resolution/completion photo (max 5 MB, JPG/JPEG/PNG/WebP)
+     * to Cloudinary folder "civicpulse/resolutions".
+     */
+    public CloudinaryUploadResult uploadResolutionImage(MultipartFile file) {
+        validateImageFile(file, MAX_RESOLUTION_IMAGE_SIZE, ALLOWED_RESOLUTION_CONTENT_TYPES);
+        return uploadImage(file, FOLDER_RESOLUTIONS, MAX_RESOLUTION_IMAGE_SIZE);
     }
 
     /**
@@ -146,6 +165,10 @@ public class CloudinaryService {
     }
 
     private void validateImageFile(MultipartFile file, long maxSizeBytes) {
+        validateImageFile(file, maxSizeBytes, ALLOWED_CONTENT_TYPES);
+    }
+
+    private void validateImageFile(MultipartFile file, long maxSizeBytes, Set<String> allowedTypes) {
         if (file == null || file.isEmpty()) {
             throw new ImageUploadException("Cannot upload an empty or null file");
         }
@@ -178,10 +201,10 @@ public class CloudinaryService {
             }
         }
 
-        if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase().trim())) {
+        if (contentType == null || !allowedTypes.contains(contentType.toLowerCase().trim())) {
             throw new ImageUploadException(String.format(
                     "Unsupported image content type: '%s'. Allowed types are: %s",
-                    contentType, String.join(", ", ALLOWED_CONTENT_TYPES)
+                    contentType, String.join(", ", allowedTypes)
             ));
         }
     }

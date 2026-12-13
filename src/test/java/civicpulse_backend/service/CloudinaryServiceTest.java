@@ -193,4 +193,14 @@ class CloudinaryServiceTest {
         assertTrue(deleted);
         verify(uploader, times(1)).destroy(eq("civicpulse/issues/sample_123"), any(Map.class));
     }
+
+    @Test
+    void shouldRejectOversizedAndUnsupportedResolutionImages() {
+        MockMultipartFile gif = new MockMultipartFile("images", "anim.gif", "image/gif", "gif".getBytes());
+        assertThrows(ImageUploadException.class, () -> cloudinaryService.uploadResolutionImage(gif));
+
+        byte[] sixMb = new byte[6 * 1024 * 1024];
+        MockMultipartFile largePng = new MockMultipartFile("images", "big.png", "image/png", sixMb);
+        assertThrows(ImageUploadException.class, () -> cloudinaryService.uploadResolutionImage(largePng));
+    }
 }

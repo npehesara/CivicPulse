@@ -2,6 +2,8 @@ package civicpulse_backend.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "resolutions")
@@ -28,6 +30,10 @@ public class Resolution {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "resolved_by", nullable = false)
     private User resolvedBy;
+
+    @OneToMany(mappedBy = "resolution", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("uploadedAt ASC")
+    private List<ResolutionImage> resolutionImages = new ArrayList<>();
 
     public Resolution() {
     }
@@ -94,5 +100,13 @@ public class Resolution {
 
     public void setResolvedBy(User resolvedBy) {
         this.resolvedBy = resolvedBy;
+    }
+
+    public List<ResolutionImage> getResolutionImages() {
+        return resolutionImages;
+    }
+
+    public void setResolutionImages(List<ResolutionImage> resolutionImages) {
+        this.resolutionImages = resolutionImages != null ? resolutionImages : new ArrayList<>();
     }
 }
