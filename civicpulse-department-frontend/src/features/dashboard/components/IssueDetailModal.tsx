@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   CheckCircle2,
   Clock,
   FileCheck2,
   History,
+  ImagePlus,
   MapPin,
   MessageSquare,
   Send,
@@ -74,7 +75,20 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   // Done / Resolution form state
   const [showResolveBox, setShowResolveBox] = useState(false);
   const [resolutionNote, setResolutionNote] = useState('');
-  const [resolutionImageUrl, setResolutionImageUrl] = useState('');
+  const [selectedResolutionFiles, setSelectedResolutionFiles] = useState<
+    Array<{ file: File; previewUrl: string }>
+  >([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const previewUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    return () => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
 
   // Transfer form state
   const [transferDeptId, setTransferDeptId] = useState<string>('');
@@ -205,6 +219,62 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
     }
   };
 
+  const MAX_RESOLUTION_IMAGES = 5;
+  const MAX_RESOLUTION_IMAGE_BYTES = 5 * 1024 * 1024;
+  const ALLOWED_RESOLUTION_MIME = new Set([
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+  ]);
+
+  const handleResolutionFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (fileList.length === 0) return;
+
+    setActionError('');
+    const nextFiles = [...selectedResolutionFiles];
+
+    for (const file of fileList) {
+      if (nextFiles.length >= MAX_RESOLUTION_IMAGES) {
+        setActionError(`Maximum ${MAX_RESOLUTION_IMAGES} completion images are allowed.`);
+        break;
+      }
+      const lowerName = file.name.toLowerCase();
+      const hasAllowedExt =
+        lowerName.endsWith('.jpg') ||
+        lowerName.endsWith('.jpeg') ||
+        lowerName.endsWith('.png') ||
+        lowerName.endsWith('.webp');
+      if (!ALLOWED_RESOLUTION_MIME.has(file.type.toLowerCase()) && !hasAllowedExt) {
+        setActionError(
+          `Unsupported file "${file.name}". Only JPG, JPEG, PNG, and WebP images are allowed.`
+        );
+        continue;
+      }
+      if (file.size > MAX_RESOLUTION_IMAGE_BYTES) {
+        setActionError(`"${file.name}" exceeds the 5 MB per-image size limit.`);
+        continue;
+      }
+      const previewUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.push(previewUrl);
+      nextFiles.push({ file, previewUrl });
+    }
+
+    setSelectedResolutionFiles(nextFiles);
+  };
+
+  const handleRemoveResolutionFile = (index: number) => {
+    setSelectedResolutionFiles((prev) => {
+      const removed = prev[index];
+      if (removed) {
+        URL.revokeObjectURL(removed.previewUrl);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
   const handleSubmitResolution = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolutionNote.trim()) {
@@ -216,18 +286,28 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
       setActionError('');
       setActionSuccess('');
       setBusyAction('resolve');
-      const created = await departmentApi.createResolution(
+      setUploadProgress(selectedResolutionFiles.length > 0 ? 0 : null);
+
+      const created = await departmentApi.createResolutionWithImages(
         liveIssue.issueId,
         resolutionNote.trim(),
-        resolutionImageUrl.trim() || null
+        selectedResolutionFiles.map((item) => item.file),
+        (percent) => setUploadProgress(percent)
       );
+
+      for (const item of selectedResolutionFiles) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+      setSelectedResolutionFiles([]);
+      setUploadProgress(null);
       setResolution(created);
       setShowResolveBox(false);
       const refreshed = await departmentApi.getIssueById(liveIssue.issueId);
       setLiveIssue(refreshed);
       onIssueUpdated(refreshed, currentModStatus);
-      setActionSuccess('Problem marked as Done and resolution recorded.');
+      setActionSuccess('Problem marked as Done and completion evidence uploaded.');
     } catch (err) {
+      setUploadProgress(null);
       setActionError(err instanceof Error ? err.message : 'Failed to record resolution');
     } finally {
       setBusyAction(null);
@@ -517,12 +597,120 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   onChange={(e) => setResolutionNote(e.target.value)}
                   required
                 />
-                <input
-                  type="url"
-                  placeholder="Optional resolution photo URL (https://...)"
-                  value={resolutionImageUrl}
-                  onChange={(e) => setResolutionImageUrl(e.target.value)}
-                />
+                <div style={{ marginTop: 8, marginBottom: 8 }}>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: '1px dashed #94a3b8',
+                      cursor: busyAction === 'resolve' ? 'not-allowed' : 'pointer',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      background: '#f8fafc',
+                    }}
+                  >
+                    <ImagePlus size={15} />
+                    <span>
+                      Upload Completion Photos ({selectedResolutionFiles.length}/
+                      {MAX_RESOLUTION_IMAGES})
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      multiple
+                      disabled={
+                        busyAction === 'resolve' ||
+                        selectedResolutionFiles.length >= MAX_RESOLUTION_IMAGES
+                      }
+                      onChange={handleResolutionFileSelect}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                    JPG, JPEG, PNG, or WebP &middot; max 5 MB each &middot; up to 5 photos
+                  </div>
+                </div>
+
+                {selectedResolutionFiles.length > 0 && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))',
+                      gap: 8,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {selectedResolutionFiles.map((item, idx) => (
+                      <div
+                        key={item.previewUrl}
+                        style={{
+                          position: 'relative',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: 8,
+                          overflow: 'hidden',
+                          background: '#fff',
+                        }}
+                      >
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          style={{ width: '100%', height: 76, objectFit: 'cover', display: 'block' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveResolutionFile(idx)}
+                          disabled={busyAction === 'resolve'}
+                          aria-label={`Remove ${item.file.name}`}
+                          style={{
+                            position: 'absolute',
+                            top: 4,
+                            right: 4,
+                            width: 22,
+                            height: 22,
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'rgba(15, 23, 42, 0.75)',
+                            color: '#fff',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {uploadProgress !== null && (
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                      Uploading completion photos... {uploadProgress}%
+                    </div>
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: '#e2e8f0',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${uploadProgress}%`,
+                          height: '100%',
+                          background: '#0f766e',
+                          transition: 'width 150ms ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="inline-action-btns">
                   <button
                     type="submit"
@@ -704,6 +892,46 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   ))}
                 </div>
               )}
+
+              {resolution &&
+                ((resolution.resolutionImages && resolution.resolutionImages.length > 0) ||
+                  resolution.resolutionImage) && (
+                  <div style={{ marginTop: 14 }}>
+                    <h4 style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
+                      Department Completion Photos
+                    </h4>
+                    <div className="issue-images-grid">
+                      {resolution.resolutionImages && resolution.resolutionImages.length > 0 ? (
+                        resolution.resolutionImages.map((img) => (
+                          <a
+                            key={img.imageId}
+                            href={img.imageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="issue-img-thumb"
+                          >
+                            <img
+                              src={img.imageUrl}
+                              alt={img.originalFilename || 'Department completion photo'}
+                            />
+                          </a>
+                        ))
+                      ) : resolution.resolutionImage ? (
+                        <a
+                          href={resolution.resolutionImage}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="issue-img-thumb"
+                        >
+                          <img
+                            src={resolution.resolutionImage}
+                            alt="Department completion photo"
+                          />
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
             </section>
 
             <section className="detail-section">

@@ -1,3 +1,5 @@
+import { env } from '../../config/env';
+import { ensureValidAccessToken } from '../auth/authService';
 import { ApiError, apiClient } from '../../services/apiClient';
 import type {
   AssignmentResponse,
@@ -194,6 +196,58 @@ export const departmentApi = {
         ...(resolutionImage ? { resolutionImage } : {}),
       }),
     }) as Promise<ResolutionResponse>;
+  },
+
+  async createResolutionWithImages(
+    issueId: number,
+    resolutionDescription: string,
+    files: File[],
+    onProgress?: (percent: number) => void
+  ): Promise<ResolutionResponse> {
+    const token = await ensureValidAccessToken();
+    const formData = new FormData();
+    formData.append('resolutionDescription', resolutionDescription);
+    for (const file of files) {
+      formData.append('images', file);
+    }
+
+    return new Promise<ResolutionResponse>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${env.backendBaseUrl}/api/issues/${issueId}/resolution/with-images`);
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+
+      xhr.upload.onprogress = (event) => {
+        if (onProgress && event.lengthComputable && event.total > 0) {
+          onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        const text = xhr.responseText || '';
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+        } catch {
+          parsed = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve((parsed as unknown) as ResolutionResponse);
+          return;
+        }
+        const msg =
+          (parsed && typeof parsed.message === 'string' && parsed.message) ||
+          `Upload failed (${xhr.status})`;
+        reject(new ApiError(msg, xhr.status));
+      };
+
+      xhr.onerror = () => {
+        reject(new ApiError('Network error while uploading completion photos.', 0));
+      };
+
+      xhr.send(formData);
+    });
   },
 
   async updateResolution(

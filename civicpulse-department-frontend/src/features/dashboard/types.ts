@@ -107,11 +107,19 @@ export interface AssignmentResponse {
   completedAt: string | null;
 }
 
+export interface ResolutionImageItem {
+  imageId: number;
+  imageUrl: string;
+  originalFilename: string | null;
+  uploadedAt: string;
+}
+
 export interface ResolutionResponse {
   resolutionId: number;
   issueId: number;
   resolutionDescription: string;
   resolutionImage: string | null;
+  resolutionImages?: ResolutionImageItem[];
   resolvedAt: string;
   resolvedByUserId: number | null;
   resolvedByUserName: string | null;
