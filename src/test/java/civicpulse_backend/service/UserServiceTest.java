@@ -191,6 +191,19 @@ class UserServiceTest {
         verify(passwordEncoder).encode("NewPassword456");
         verify(userRepository).save(testUser);
         assertEquals("$2a$10$newHashedPassword", testUser.getPasswordHash());
+        assertEquals(1L, testUser.getTokenVersion());
+        assertNotNull(testUser.getPasswordChangedAt());
+    }
+
+    @Test
+    void changePassword_ForGoogleOnlyAccountWithoutLocalPassword_ShouldRejectSafely() {
+        testUser.setPasswordHash("");
+        when(securityUtils.getCurrentUser()).thenReturn(testUser);
+
+        ChangePasswordRequest request = new ChangePasswordRequest("OldPassword123", "NewPassword456", "NewPassword456");
+
+        assertThrows(IllegalArgumentException.class, () -> userService.changePassword(request));
+        verify(userRepository, never()).save(any());
     }
 
     @Test

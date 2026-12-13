@@ -359,7 +359,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/territories", "/api/territories/lookup").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/login", DEPARTMENT_LOGIN_PATH, "/reset-password").permitAll()
+                        .requestMatchers("/login", DEPARTMENT_LOGIN_PATH, "/account/change-password", "/account/change-password/submit").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/oauth2/**", "/.well-known/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()

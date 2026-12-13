@@ -5,6 +5,7 @@ import civicpulse_backend.dto.user.ChangePasswordRequest;
 import civicpulse_backend.dto.user.PublicUserResponse;
 import civicpulse_backend.dto.user.UpdateProfileRequest;
 import civicpulse_backend.dto.user.UserProfileResponse;
+import civicpulse_backend.entity.AccountStatus;
 import civicpulse_backend.entity.Role;
 import civicpulse_backend.entity.Territory;
 import civicpulse_backend.entity.User;
@@ -166,37 +167,71 @@ public class UserService {
     @Transactional
     public void changePassword(ChangePasswordRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        changePasswordForUser(currentUser, request);
+    }
 
-        if (currentUser.getRole() == Role.OFFICIAL) {
+    @Transactional
+    public void changePasswordForUser(User user, ChangePasswordRequest request) {
+        if (user == null) {
+            throw new ResourceNotFoundException("User not found");
+        }
+        if (user.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new UnauthorizedOperationException("Inactive accounts cannot change their password.");
+        }
+        if (user.getRole() == Role.OFFICIAL) {
             throw new UnauthorizedOperationException(
                     "Department accounts cannot change their password directly. Contact an administrator.");
+        }
+        if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
+            throw new IllegalArgumentException(
+                    "This account uses external sign-in and does not have a local password to change.");
         }
 
         if (request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
             throw new IllegalArgumentException("Current password is required");
         }
 
-        if (!passwordEncoder.matches(request.getCurrentPassword(), currentUser.getPasswordHash())) {
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
             throw new InvalidCredentialsException("Current password is incorrect");
         }
 
-        if (request.getNewPassword() == null || request.getNewPassword().length() < 8) {
-            throw new IllegalArgumentException("New password must be at least 8 characters");
+        if (request.getNewPassword() == null || request.getNewPassword().isBlank()) {
+            throw new IllegalArgumentException("New password cannot be blank or whitespace only");
+        }
+        if (request.getNewPassword().length() < 8 || request.getNewPassword().length() > 100) {
+            throw new IllegalArgumentException("New password must be between 8 and 100 characters");
         }
 
-        if (request.getConfirmPassword() != null && !request.getConfirmPassword().isBlank()
-                && !request.getNewPassword().equals(request.getConfirmPassword())) {
+        if (request.getConfirmPassword() == null || request.getConfirmPassword().isBlank()
+                || !request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("New password and confirm password do not match");
         }
 
-        if (passwordEncoder.matches(request.getNewPassword(), currentUser.getPasswordHash())) {
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
             throw new IllegalArgumentException("New password must be different from current password");
         }
 
-        currentUser.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
-        currentUser.setTokenVersion((currentUser.getTokenVersion() == null ? 0L : currentUser.getTokenVersion()) + 1L);
-        currentUser.setPasswordChangedAt(java.time.Instant.now());
-        userRepository.save(currentUser);
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        user.setTokenVersion((user.getTokenVersion() == null ? 0L : user.getTokenVersion()) + 1L);
+        user.setPasswordChangedAt(java.time.Instant.now());
+        userRepository.save(user);
+    }
+
+    @Transactional(readOnly = true)
+    public User getEligibleUserForPasswordChange() {
+        User currentUser = securityUtils.getCurrentUser();
+        if (currentUser.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new UnauthorizedOperationException("Inactive accounts cannot change their password.");
+        }
+        if (currentUser.getRole() == Role.OFFICIAL) {
+            throw new UnauthorizedOperationException(
+                    "Department accounts cannot change their password directly. Contact an administrator.");
+        }
+        if (currentUser.getPasswordHash() == null || currentUser.getPasswordHash().isBlank()) {
+            throw new IllegalArgumentException(
+                    "This account uses external sign-in and does not have a local password to change.");
+        }
+        return currentUser;
     }
 
     private String extractPublicId(String url) {

@@ -4,12 +4,15 @@ import civicpulse_backend.dto.user.ChangePasswordRequest;
 import civicpulse_backend.dto.user.PublicUserResponse;
 import civicpulse_backend.dto.user.UpdateProfileRequest;
 import civicpulse_backend.dto.user.UserProfileResponse;
+import civicpulse_backend.service.PasswordChangeLaunchService;
 import civicpulse_backend.service.UserService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.util.List;
 import java.util.Map;
@@ -19,9 +22,14 @@ import java.util.Map;
 public class UserController {
 
     private final UserService userService;
+    private final PasswordChangeLaunchService passwordChangeLaunchService;
 
-    public UserController(UserService userService) {
+    @Value("${civicpulse.app.base-url:}")
+    private String configuredBaseUrl;
+
+    public UserController(UserService userService, PasswordChangeLaunchService passwordChangeLaunchService) {
         this.userService = userService;
+        this.passwordChangeLaunchService = passwordChangeLaunchService;
     }
 
     @GetMapping("/me")
@@ -58,6 +66,16 @@ public class UserController {
     public ResponseEntity<Map<String, String>> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(request);
         return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
+    }
+
+    @PostMapping("/me/change-password-launch")
+    public ResponseEntity<Map<String, String>> createChangePasswordLaunch() {
+        String ticket = passwordChangeLaunchService.createLaunchTicketForCurrentUser();
+        String baseUrl = (configuredBaseUrl != null && !configuredBaseUrl.isBlank())
+                ? configuredBaseUrl.trim().replaceAll("/+$", "")
+                : ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+        String launchUrl = baseUrl + "/account/change-password?ticket=" + ticket;
+        return ResponseEntity.ok(Map.of("launchUrl", launchUrl));
     }
 
     @GetMapping("/{id}")
