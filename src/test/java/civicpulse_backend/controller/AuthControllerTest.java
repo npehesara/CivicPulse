@@ -3,6 +3,7 @@ package civicpulse_backend.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import civicpulse_backend.dto.auth.AuthResponse;
 import civicpulse_backend.dto.auth.LoginRequest;
+import civicpulse_backend.dto.auth.PendingRegistrationRequest;
 import civicpulse_backend.dto.auth.RegisterRequest;
 import civicpulse_backend.dto.auth.UserResponse;
 import civicpulse_backend.entity.AccountStatus;
@@ -11,6 +12,7 @@ import civicpulse_backend.exception.DuplicateEmailException;
 import civicpulse_backend.exception.GlobalExceptionHandler;
 import civicpulse_backend.exception.InvalidCredentialsException;
 import civicpulse_backend.service.AuthService;
+import civicpulse_backend.service.PendingRegistrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +41,9 @@ class AuthControllerTest {
 
     @Mock
     private AuthService authService;
+
+    @Mock
+    private PendingRegistrationService pendingRegistrationService;
 
     @InjectMocks
     private AuthController authController;
@@ -168,5 +173,49 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.user.homeLongitude").value(80.2210))
                 .andExpect(jsonPath("$.user.territoryId").value(7))
                 .andExpect(jsonPath("$.user.territoryName").value("Galle"));
+    }
+
+    @Test
+    void shouldCreatePendingRegistrationAndReturnLaunchUrl() throws Exception {
+        MockMultipartFile imageFile = new MockMultipartFile(
+                "profileImage", "avatar.jpg", "image/jpeg", "image bytes".getBytes());
+
+        when(pendingRegistrationService.createPendingRegistration(any(PendingRegistrationRequest.class), any()))
+                .thenReturn("ticket-abc-123");
+
+        mockMvc.perform(multipart("/api/auth/register/pending")
+                        .file(imageFile)
+                        .param("fullName", "Jane Citizen")
+                        .param("email", "jane@example.com")
+                        .param("phoneNumber", "0779876543")
+                        .param("homeLatitude", "6.0535")
+                        .param("homeLongitude", "80.2210")
+                        .param("territoryId", "7"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.launchUrl").value("http://localhost/account/register-password?ticket=ticket-abc-123"));
+    }
+
+    @Test
+    void shouldReturn409WhenPendingRegistrationDuplicateEmail() throws Exception {
+        when(pendingRegistrationService.createPendingRegistration(any(PendingRegistrationRequest.class), any()))
+                .thenThrow(new DuplicateEmailException("Email is already registered: jane@example.com"));
+
+        mockMvc.perform(multipart("/api/auth/register/pending")
+                        .param("fullName", "Jane Citizen")
+                        .param("email", "jane@example.com")
+                        .param("territoryId", "7"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Email is already registered: jane@example.com"));
+    }
+
+    @Test
+    void shouldReturn400WhenPendingRegistrationPayloadIsInvalid() throws Exception {
+        mockMvc.perform(multipart("/api/auth/register/pending")
+                        .param("fullName", "")
+                        .param("email", "bad-email"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors").exists());
     }
 }
