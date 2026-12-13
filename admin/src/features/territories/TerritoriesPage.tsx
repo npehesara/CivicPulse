@@ -1,7 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MapPin, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { DeleteTerritoryModal } from './DeleteTerritoryModal';
 import { TerritoryFormModal } from './TerritoryFormModal';
+import { classifyBoundary, type BoundaryStatus } from './geoJsonUtils';
+import {
+  DEFAULT_TERRITORY_PAGE_SIZE,
+  TERRITORY_PAGE_SIZE_OPTIONS,
+  findPageForItemIndex,
+  getVisiblePageNumbers,
+  paginateItems,
+} from './paginationUtils';
 import {
   createTerritory,
   deleteTerritory,
@@ -9,6 +17,27 @@ import {
   updateTerritory,
 } from './territoriesService';
 import type { TerritoryItem, TerritoryPayload } from '../../types/territories';
+
+const formatShortDate = (value: string | null) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
+const renderBoundaryBadge = (status: BoundaryStatus) => {
+  if (status === 'valid') {
+    return <span className="badge badge-success">Valid GeoJSON</span>;
+  }
+  if (status === 'missing') {
+    return <span className="badge badge-pending">No Boundary</span>;
+  }
+  return <span className="badge badge-danger">Legacy / Invalid</span>;
+};
 
 export const TerritoriesPage: React.FC = () => {
   const [territories, setTerritories] = useState<TerritoryItem[]>([]);
@@ -18,11 +47,15 @@ export const TerritoriesPage: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [boundaryFilter, setBoundaryFilter] = useState<'all' | BoundaryStatus>('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_TERRITORY_PAGE_SIZE);
+  const pendingFocusTerritoryIdRef = useRef<number | null>(null);
+
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingTerritory, setEditingTerritory] = useState<TerritoryItem | null>(null);
-  const [defaultParentProvinceId, setDefaultParentProvinceId] = useState<number | null>(
-    null
-  );
   const [deletingTerritory, setDeletingTerritory] = useState<TerritoryItem | null>(null);
 
   const currentKey = String(reloadCount);
@@ -54,49 +87,70 @@ export const TerritoriesPage: React.FC = () => {
     };
   }, [currentKey]);
 
-  const { provinces, districtsByProvince, unassignedTerritories } = useMemo(() => {
-    const provinceList = territories
-      .filter((t) => (t.territoryType || '').toUpperCase() === 'PROVINCE')
+  const filteredTerritories = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return [...territories]
+      .filter((t) => {
+        if (query && !t.territoryName.toLowerCase().includes(query)) {
+          return false;
+        }
+        if (statusFilter === 'active' && !t.isActive) {
+          return false;
+        }
+        if (statusFilter === 'inactive' && t.isActive) {
+          return false;
+        }
+        if (boundaryFilter !== 'all') {
+          const status = classifyBoundary(t.boundaryGeometry);
+          if (status !== boundaryFilter) {
+            return false;
+          }
+        }
+        return true;
+      })
       .sort((a, b) => a.territoryName.localeCompare(b.territoryName));
+  }, [territories, searchQuery, statusFilter, boundaryFilter]);
 
-    const provinceIds = new Set(provinceList.map((p) => p.territoryId));
-    const grouped = new Map<number, TerritoryItem[]>();
-    const unassigned: TerritoryItem[] = [];
+  const pagination = useMemo(
+    () => paginateItems(filteredTerritories, currentPage, pageSize),
+    [filteredTerritories, currentPage, pageSize]
+  );
 
-    for (const item of territories) {
-      if ((item.territoryType || '').toUpperCase() === 'PROVINCE') {
-        continue;
-      }
-      if (item.parentTerritoryId !== null && provinceIds.has(item.parentTerritoryId)) {
-        const list = grouped.get(item.parentTerritoryId) ?? [];
-        list.push(item);
-        grouped.set(item.parentTerritoryId, list);
-      } else {
-        unassigned.push(item);
-      }
-    }
+  const visiblePageNumbers = useMemo(
+    () => getVisiblePageNumbers(pagination.currentPage, pagination.totalPages),
+    [pagination.currentPage, pagination.totalPages]
+  );
 
-    for (const list of grouped.values()) {
-      list.sort((a, b) => a.territoryName.localeCompare(b.territoryName));
-    }
-    unassigned.sort((a, b) => a.territoryName.localeCompare(b.territoryName));
+  useEffect(() => {
+    const focusId = pendingFocusTerritoryIdRef.current;
+    if (focusId === null) return;
+    const index = filteredTerritories.findIndex((t) => t.territoryId === focusId);
+    pendingFocusTerritoryIdRef.current = null;
+    setCurrentPage(index >= 0 ? findPageForItemIndex(index, pageSize) : 1);
+  }, [filteredTerritories, pageSize]);
 
-    return {
-      provinces: provinceList,
-      districtsByProvince: grouped,
-      unassignedTerritories: unassigned,
-    };
-  }, [territories]);
+  const activeCount = useMemo(
+    () => territories.filter((t) => Boolean(t.isActive)).length,
+    [territories]
+  );
 
-  const handleOpenAdd = (parentProvinceId: number | null = null) => {
+  const hasFilters =
+    Boolean(searchQuery.trim()) || statusFilter !== 'all' || boundaryFilter !== 'all';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setBoundaryFilter('all');
+    setCurrentPage(1);
+  };
+
+  const handleOpenAdd = () => {
     setEditingTerritory(null);
-    setDefaultParentProvinceId(parentProvinceId);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (territory: TerritoryItem) => {
     setEditingTerritory(territory);
-    setDefaultParentProvinceId(null);
     setIsFormOpen(true);
   };
 
@@ -106,11 +160,11 @@ export const TerritoriesPage: React.FC = () => {
       setSuccessMessage(`Updated "${updated.territoryName}" successfully.`);
     } else {
       const created = await createTerritory(payload);
+      pendingFocusTerritoryIdRef.current = created.territoryId;
       setSuccessMessage(`Added "${created.territoryName}" successfully.`);
     }
     setIsFormOpen(false);
     setEditingTerritory(null);
-    setDefaultParentProvinceId(null);
     setReloadCount((c) => c + 1);
   };
 
@@ -119,17 +173,11 @@ export const TerritoriesPage: React.FC = () => {
     const deletedName = deletingTerritory.territoryName;
     await deleteTerritory(deletingTerritory.territoryId);
     setDeletingTerritory(null);
+    setIsFormOpen(false);
+    setEditingTerritory(null);
     setSuccessMessage(`Deleted "${deletedName}" successfully.`);
     setReloadCount((c) => c + 1);
   };
-
-  const getChildCount = (territoryId: number) => {
-    return territories.filter((t) => t.parentTerritoryId === territoryId).length;
-  };
-
-  const districtCount = territories.filter(
-    (t) => (t.territoryType || '').toUpperCase() === 'DISTRICT'
-  ).length;
 
   return (
     <div>
@@ -137,18 +185,18 @@ export const TerritoriesPage: React.FC = () => {
         <div>
           <h1 className="page-heading">Territories</h1>
           <p className="page-subheading">
-            Manage Provinces and their nested Districts across CivicPulse.
+            Manage custom CivicPulse territories and their interactive GeoJSON map boundaries.
           </p>
         </div>
 
         <div className="header-actions">
           <span className="demo-pill">
-            {provinces.length} provinces • {districtCount} districts
+            {territories.length} total • {activeCount} active
           </span>
           <button
             type="button"
             className="btn-primary"
-            onClick={() => handleOpenAdd(null)}
+            onClick={handleOpenAdd}
           >
             <Plus size={16} aria-hidden="true" />
             <span>Add Territory</span>
@@ -183,230 +231,243 @@ export const TerritoriesPage: React.FC = () => {
         </div>
       )}
 
+      <div className="card filters-card">
+        <div className="filters-grid">
+          <div className="filter-field filter-search">
+            <label htmlFor="territory-search" className="filter-label">
+              Search
+            </label>
+            <div className="input-with-icon">
+              <Search size={16} className="input-icon" aria-hidden="true" />
+              <input
+                id="territory-search"
+                type="text"
+                className="form-input with-icon territory-search-input"
+                placeholder="Search by territory name..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="filter-field">
+            <label htmlFor="territory-status-filter" className="filter-label">
+              Status
+            </label>
+            <select
+              id="territory-status-filter"
+              className="form-select"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+                setCurrentPage(1);
+              }}
+            >
+              <option value="all">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+
+          <div className="filter-field">
+            <label htmlFor="territory-boundary-filter" className="filter-label">
+              Boundary
+            </label>
+            <select
+              id="territory-boundary-filter"
+              className="form-select"
+              value={boundaryFilter}
+              onChange={(e) => {
+                setBoundaryFilter(e.target.value as 'all' | BoundaryStatus);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="all">All Boundaries</option>
+              <option value="valid">Valid GeoJSON</option>
+              <option value="missing">No Boundary</option>
+              <option value="legacy_or_invalid">Legacy / Invalid</option>
+            </select>
+          </div>
+
+          {hasFilters && (
+            <div className="filter-field filter-reset-field">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleResetFilters}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
       {loading ? (
         <div className="card" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
           Loading territories...
         </div>
-      ) : territories.length === 0 ? (
+      ) : filteredTerritories.length === 0 ? (
         <div className="card" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
-          No territories found. Click &ldquo;Add Territory&rdquo; to create your first Province.
+          {territories.length === 0
+            ? 'No territories found. Click "Add Territory" to create your first custom territory.'
+            : 'No territories match the current search or filter criteria.'}
         </div>
       ) : (
-        <div className="hierarchy-list">
-          {provinces.map((province) => {
-            const childDistricts = districtsByProvince.get(province.territoryId) ?? [];
-            return (
-              <section
-                key={province.territoryId}
-                className="card province-card"
-                aria-label={`${province.territoryName} hierarchy`}
-              >
-                <div className="province-header">
-                  <div className="province-title-group">
-                    <div className="province-icon" aria-hidden="true">
-                      <MapPin size={18} />
-                    </div>
-                    <div>
-                      <div className="province-name-row">
-                        <h2 className="province-name">{province.territoryName}</h2>
-                        <span className="badge badge-public">
-                          {province.territoryType || 'PROVINCE'}
+        <div className="card table-card">
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Territory Name</th>
+                  <th>Status</th>
+                  <th>Boundary</th>
+                  <th>Created</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagination.items.map((territory) => {
+                  const boundaryStatus = classifyBoundary(territory.boundaryGeometry);
+                  return (
+                    <tr key={territory.territoryId}>
+                      <td>
+                        <div className="detail-inline">
+                          <MapPin size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden="true" />
+                          <span style={{ fontWeight: 600 }}>{territory.territoryName}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            territory.isActive ? 'badge-success' : 'badge-pending'
+                          }`}
+                        >
+                          {territory.isActive ? 'Active' : 'Inactive'}
                         </span>
-                      </div>
-                      <div className="province-meta">
-                        {childDistricts.length} district
-                        {childDistricts.length === 1 ? '' : 's'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="action-group">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => handleOpenAdd(province.territoryId)}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      <span>Add District</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => handleOpenEdit(province)}
-                      aria-label={`Edit ${province.territoryName}`}
-                    >
-                      <Pencil size={14} aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-danger-outline"
-                      onClick={() => setDeletingTerritory(province)}
-                      aria-label={`Delete ${province.territoryName}`}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                      <span>Delete</span>
-                    </button>
-                  </div>
-                </div>
-
-                {childDistricts.length === 0 ? (
-                  <div className="district-empty">
-                    No districts assigned to this province yet.
-                  </div>
-                ) : (
-                  <div className="table-responsive">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>District Name</th>
-                          <th>Type</th>
-                          <th>Parent Province</th>
-                          <th className="text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {childDistricts.map((district) => (
-                          <tr key={district.territoryId}>
-                            <td className="district-name-cell">
-                              <span className="tree-branch" aria-hidden="true" />
-                              <span className="table-title" style={{ marginBottom: 0 }}>
-                                {district.territoryName}
-                              </span>
-                            </td>
-                            <td>
-                              <span className="badge badge-neutral">
-                                {district.territoryType || 'DISTRICT'}
-                              </span>
-                            </td>
-                            <td>
-                              {district.parentTerritoryName || province.territoryName}
-                            </td>
-                            <td className="text-right">
-                              <div className="action-group">
-                                <button
-                                  type="button"
-                                  className="btn-secondary"
-                                  onClick={() => handleOpenEdit(district)}
-                                  aria-label={`Edit ${district.territoryName}`}
-                                >
-                                  <Pencil size={14} aria-hidden="true" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-secondary btn-danger-outline"
-                                  onClick={() => setDeletingTerritory(district)}
-                                  aria-label={`Delete ${district.territoryName}`}
-                                >
-                                  <Trash2 size={14} aria-hidden="true" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            );
-          })}
-
-          {unassignedTerritories.length > 0 && (
-            <section className="card" aria-label="Other or Unassigned Territories">
-              <div className="card-header">
-                <div>
-                  <h2 className="card-title">Other / Unassigned Territories</h2>
-                  <p className="card-subtitle">
-                    Territories without a parent Province assigned
-                  </p>
-                </div>
-              </div>
-              <div className="table-responsive">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Territory Name</th>
-                      <th>Type</th>
-                      <th>Parent Territory</th>
-                      <th className="text-right">Actions</th>
+                      </td>
+                      <td>{renderBoundaryBadge(boundaryStatus)}</td>
+                      <td>{formatShortDate(territory.createdAt)}</td>
+                      <td className="text-right">
+                        <div className="action-group" style={{ justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => handleOpenEdit(territory)}
+                            aria-label={`Edit ${territory.territoryName}`}
+                          >
+                            <Pencil size={14} aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-danger-outline"
+                            onClick={() => setDeletingTerritory(territory)}
+                            aria-label={`Delete ${territory.territoryName}`}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {unassignedTerritories.map((item) => (
-                      <tr key={item.territoryId}>
-                        <td>
-                          <span className="table-title" style={{ marginBottom: 0 }}>
-                            {item.territoryName}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="badge badge-neutral">
-                            {item.territoryType || 'UNSPECIFIED'}
-                          </span>
-                        </td>
-                        <td>{item.parentTerritoryName || 'None'}</td>
-                        <td className="text-right">
-                          <div className="action-group">
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => handleOpenEdit(item)}
-                              aria-label={`Edit ${item.territoryName}`}
-                            >
-                              <Pencil size={14} aria-hidden="true" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-secondary btn-danger-outline"
-                              onClick={() => setDeletingTerritory(item)}
-                              aria-label={`Delete ${item.territoryName}`}
-                            >
-                              <Trash2 size={14} aria-hidden="true" />
-                              <span>Delete</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="pagination-bar" aria-label="Territory list pagination">
+            <div className="pagination-info-group">
+              <span className="pagination-info">
+                Showing {pagination.startIndex}–{pagination.endIndex} of{' '}
+                {pagination.totalItems}{' '}
+                {pagination.totalItems === 1 ? 'territory' : 'territories'}
+              </span>
+              <label className="pagination-size-label" htmlFor="territory-page-size">
+                <span>Rows:</span>
+                <select
+                  id="territory-page-size"
+                  className="form-select pagination-size-select"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                >
+                  {TERRITORY_PAGE_SIZE_OPTIONS.map((sizeOption) => (
+                    <option key={sizeOption} value={sizeOption}>
+                      {sizeOption}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="pagination-actions">
+              <button
+                type="button"
+                className="btn-secondary pagination-btn"
+                onClick={() => setCurrentPage(Math.max(1, pagination.currentPage - 1))}
+                disabled={pagination.currentPage <= 1}
+              >
+                Previous
+              </button>
+
+              {visiblePageNumbers.map((pageEntry, idx) =>
+                pageEntry === 'ellipsis' ? (
+                  <span key={`ellipsis-${idx}`} className="pagination-ellipsis" aria-hidden="true">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={pageEntry}
+                    type="button"
+                    className={`${
+                      pageEntry === pagination.currentPage ? 'btn-primary' : 'btn-secondary'
+                    } pagination-btn`}
+                    onClick={() => setCurrentPage(pageEntry)}
+                    aria-current={pageEntry === pagination.currentPage ? 'page' : undefined}
+                  >
+                    {pageEntry}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                className="btn-secondary pagination-btn"
+                onClick={() =>
+                  setCurrentPage(Math.min(pagination.totalPages, pagination.currentPage + 1))
+                }
+                disabled={pagination.currentPage >= pagination.totalPages}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       {isFormOpen && (
         <TerritoryFormModal
-          key={
-            editingTerritory
-              ? `edit-territory-${editingTerritory.territoryId}`
-              : `add-territory-${defaultParentProvinceId ?? 'top'}`
-          }
           initialTerritory={editingTerritory}
-          provinces={provinces}
-          defaultParentProvinceId={defaultParentProvinceId}
-          childDistrictCount={
-            editingTerritory ? getChildCount(editingTerritory.territoryId) : 0
-          }
           onSubmit={handleFormSubmit}
+          onRequestDelete={(territory) => setDeletingTerritory(territory)}
           onClose={() => {
             setIsFormOpen(false);
             setEditingTerritory(null);
-            setDefaultParentProvinceId(null);
           }}
         />
       )}
 
       {deletingTerritory && (
         <DeleteTerritoryModal
-          key={`delete-territory-${deletingTerritory.territoryId}`}
           territory={deletingTerritory}
-          childDistrictCount={getChildCount(deletingTerritory.territoryId)}
           onConfirm={handleConfirmDelete}
           onClose={() => setDeletingTerritory(null)}
         />

@@ -4,14 +4,12 @@ import type { TerritoryItem } from '../../types/territories';
 
 interface DeleteTerritoryModalProps {
   territory: TerritoryItem;
-  childDistrictCount: number;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }
 
 export const DeleteTerritoryModal: React.FC<DeleteTerritoryModalProps> = ({
   territory,
-  childDistrictCount,
   onConfirm,
   onClose,
 }) => {
@@ -78,30 +76,13 @@ export const DeleteTerritoryModal: React.FC<DeleteTerritoryModalProps> = ({
             </div>
           )}
 
-          {childDistrictCount > 0 && (
-            <div className="warning-banner" role="alert">
-              <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
-              <span>
-                Warning: This province currently contains{' '}
-                <strong>{childDistrictCount}</strong> district
-                {childDistrictCount === 1 ? '' : 's'}. You may need to reassign or delete
-                its districts before the database will allow deleting this province.
-              </span>
-            </div>
-          )}
-
           <p className="detail-description">
             Are you sure you want to delete{' '}
-            <strong>{territory.territoryName}</strong> (
-            {territory.territoryType || 'TERRITORY'})?
-            {territory.parentTerritoryName
-              ? ` Parent: ${territory.parentTerritoryName}.`
-              : ''}
+            <strong>{territory.territoryName}</strong>?
           </p>
-
           <p className="detail-muted">
-            This action cannot be undone. Deletion will also be blocked by the server if
-            complaints, departments, or users are linked to this territory.
+            Deletion will be blocked by the server if this territory is referenced by
+            existing issues, departments, users, or legacy child territories.
           </p>
         </div>
 

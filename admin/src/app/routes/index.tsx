@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { LoginPage } from '../../features/auth/LoginPage';
 import { OAuthCallbackPage } from '../../features/auth/OAuthCallbackPage';
@@ -7,7 +8,7 @@ import { AdminLayout } from '../../components/layout/AdminLayout';
 import { Dashboard } from '../../features/dashboard/Dashboard';
 import { ComplaintsPage } from '../../features/complaints/ComplaintsPage';
 import { DepartmentsPage } from '../../features/departments/DepartmentsPage';
-import { TerritoriesPage } from '../../features/territories/TerritoriesPage';
+import { LazyTerritoriesPage } from '../../features/territories/LazyTerritoriesPage';
 
 export const router = createBrowserRouter([
   {
@@ -57,7 +58,15 @@ export const router = createBrowserRouter([
     element: (
       <ProtectedRoute requireAdmin>
         <AdminLayout>
-          <TerritoriesPage />
+          <Suspense
+            fallback={
+              <div className="card" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
+                Loading territory workspace...
+              </div>
+            }
+          >
+            <LazyTerritoriesPage />
+          </Suspense>
         </AdminLayout>
       </ProtectedRoute>
     ),

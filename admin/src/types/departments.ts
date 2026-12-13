@@ -6,6 +6,7 @@ export interface DepartmentItem {
   email: string | null;
   territoryId: number | null;
   territoryName: string | null;
+  hasAccount: boolean;
 }
 
 export interface DepartmentPayload {
@@ -13,5 +14,10 @@ export interface DepartmentPayload {
   description: string | null;
   contactNumber: string | null;
   email: string | null;
-  territoryId: number | null;
+  territoryId: number;
+  officialPassword?: string;
+}
+
+export interface DepartmentCredentialsPayload {
+  password: string;
 }

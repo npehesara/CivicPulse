@@ -27,7 +27,7 @@ export const fetchComplaintFilterOptions = async (): Promise<{
   departments: DepartmentItem[];
 }> => {
   const [territories, categories, statuses, departments] = await Promise.all([
-    apiClient('/api/territories') as Promise<TerritoryOption[]>,
+    apiClient('/api/territories/admin') as Promise<TerritoryOption[]>,
     apiClient('/api/categories') as Promise<CategoryOption[]>,
     apiClient('/api/statuses') as Promise<StatusOption[]>,
     apiClient('/api/departments') as Promise<DepartmentItem[]>,

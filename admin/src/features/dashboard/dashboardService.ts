@@ -74,7 +74,7 @@ export const fetchDashboardData = async (): Promise<DashboardData> => {
     >,
     apiClient('/api/statuses') as Promise<StatusOption[]>,
     apiClient('/api/departments') as Promise<DepartmentItem[]>,
-    apiClient('/api/territories') as Promise<TerritoryItem[]>,
+    apiClient('/api/territories/admin') as Promise<TerritoryItem[]>,
   ]);
 
   const statusBreakdown: StatusMetric[] = await Promise.all(

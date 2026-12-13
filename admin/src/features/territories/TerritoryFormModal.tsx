@@ -1,68 +1,59 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, Info, Trash2, X } from 'lucide-react';
+import { TerritoryBoundaryMap } from './TerritoryBoundaryMap';
+import {
+  classifyBoundary,
+  isLegacyBoundingBoxJson,
+  parseValidGeoJsonGeometry,
+} from './geoJsonUtils';
 import type { TerritoryItem, TerritoryPayload } from '../../types/territories';
 
 interface TerritoryFormModalProps {
   initialTerritory: TerritoryItem | null;
-  provinces: TerritoryItem[];
-  defaultParentProvinceId?: number | null;
-  childDistrictCount?: number;
   onSubmit: (payload: TerritoryPayload) => Promise<void>;
+  onRequestDelete?: (territory: TerritoryItem) => void;
   onClose: () => void;
 }
 
 interface FormErrors {
   territoryName?: string;
-  territoryType?: string;
-  parentTerritoryId?: string;
+  boundaryGeometry?: string;
 }
 
 export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
   initialTerritory,
-  provinces,
-  defaultParentProvinceId = null,
-  childDistrictCount = 0,
   onSubmit,
+  onRequestDelete,
   onClose,
 }) => {
   const isEditing = Boolean(initialTerritory);
-  const hasChildDistricts = childDistrictCount > 0;
 
-  const initialType = initialTerritory?.territoryType
-    ? initialTerritory.territoryType.toUpperCase()
-    : defaultParentProvinceId
-      ? 'DISTRICT'
-      : 'PROVINCE';
+  const initialBoundaryStatus = classifyBoundary(initialTerritory?.boundaryGeometry);
+  const hadLegacyBoundary =
+    isEditing && initialBoundaryStatus === 'legacy_or_invalid';
+  const hadLegacyBoundingBox =
+    isEditing && isLegacyBoundingBoxJson(initialTerritory?.boundaryGeometry);
 
   const [territoryName, setTerritoryName] = useState(
     initialTerritory?.territoryName || ''
   );
-  const [territoryType, setTerritoryType] = useState<string>(initialType);
-  const [parentTerritoryId, setParentTerritoryId] = useState<string>(
-    initialTerritory?.parentTerritoryId
-      ? String(initialTerritory.parentTerritoryId)
-      : defaultParentProvinceId
-        ? String(defaultParentProvinceId)
-        : ''
+  // Never load legacy bounding-box or invalid JSON into the GeoJSON editor as valid geometry
+  const [boundaryGeometry, setBoundaryGeometry] = useState<string | null>(
+    initialBoundaryStatus === 'valid'
+      ? initialTerritory?.boundaryGeometry ?? null
+      : null
   );
-  const [boundaryGeometry, setBoundaryGeometry] = useState<string>(
-    initialTerritory?.boundaryGeometry || ''
+  const [hasModifiedBoundary, setHasModifiedBoundary] = useState(false);
+  const [clearBoundary, setClearBoundary] = useState(false);
+
+  // New territories start inactive; existing territories keep their current flag unless toggled
+  const [isActive, setIsActive] = useState<boolean>(
+    initialTerritory ? Boolean(initialTerritory.isActive) : false
   );
 
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const availableProvinces = provinces.filter(
-    (p) => p.territoryId !== initialTerritory?.territoryId
-  );
-
-  const isProvince = territoryType.toUpperCase() === 'PROVINCE';
-  const isDistrict = territoryType.toUpperCase() === 'DISTRICT';
-  const hasLegacyCustomType =
-    Boolean(initialTerritory?.territoryType) &&
-    initialTerritory?.territoryType?.toUpperCase() !== 'PROVINCE' &&
-    initialTerritory?.territoryType?.toUpperCase() !== 'DISTRICT';
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -79,29 +70,40 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
     if (!territoryName.trim()) {
       errors.territoryName = 'Territory name is required.';
     }
-    if (!territoryType.trim()) {
-      errors.territoryType = 'Territory type is required.';
+
+    const hasValidGeoJson = Boolean(parseValidGeoJsonGeometry(boundaryGeometry));
+    if (hasModifiedBoundary && !clearBoundary && boundaryGeometry !== null && !hasValidGeoJson) {
+      errors.boundaryGeometry =
+        'Drawn boundary is invalid, collinear, or self-intersecting. Please fix or clear the polygon before saving.';
+    } else if (isActive && !hasValidGeoJson) {
+      errors.boundaryGeometry =
+        hadLegacyBoundary && !hasModifiedBoundary
+          ? 'Draw a valid polygon on the map before activating this legacy territory.'
+          : 'Active territories must have a valid drawn GeoJSON Polygon or MultiPolygon boundary.';
     }
-    if (isDistrict && !parentTerritoryId) {
-      errors.parentTerritoryId = 'Please select a parent Province for this District.';
-    }
+
     return errors;
   };
 
-  const handleTypeChange = (nextType: string) => {
-    setTerritoryType(nextType);
-    if (nextType.toUpperCase() === 'PROVINCE') {
-      setParentTerritoryId('');
+  const handleBoundaryChange = (nextGeoJson: string | null) => {
+    setBoundaryGeometry(nextGeoJson);
+    setHasModifiedBoundary(true);
+    setClearBoundary(nextGeoJson === null);
+    if (fieldErrors.boundaryGeometry) {
+      setFieldErrors((prev) => ({ ...prev, boundaryGeometry: undefined }));
     }
-    setFieldErrors((prev) => ({
-      ...prev,
-      territoryType: undefined,
-      parentTerritoryId: undefined,
-    }));
+  };
+
+  const handleActiveToggle = (nextActive: boolean) => {
+    setIsActive(nextActive);
+    if (!nextActive && fieldErrors.boundaryGeometry) {
+      setFieldErrors((prev) => ({ ...prev, boundaryGeometry: undefined }));
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError('');
 
     const errors = validate();
@@ -113,16 +115,22 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
     setFieldErrors({});
     setSubmitting(true);
 
-    // Provinces never have a parent; optional boundaryGeometry can be provided as GeoJSON/text
+    // Stage 2A flat model: omit parentTerritoryId completely.
+    // On edit, only replace or clear boundaryGeometry when explicitly modified;
+    // name/status-only edits send boundaryGeometry=null + clearBoundary=false so the
+    // backend preserves existing (including legacy) boundary_geometry.
     const payload: TerritoryPayload = {
       territoryName: territoryName.trim(),
-      territoryType: territoryType.trim(),
-      parentTerritoryId: isProvince
-        ? null
-        : parentTerritoryId
-          ? Number(parentTerritoryId)
-          : null,
-      boundaryGeometry: boundaryGeometry.trim() || null,
+      territoryType: initialTerritory?.territoryType?.trim() || 'CUSTOM',
+      boundaryGeometry: isEditing
+        ? clearBoundary
+          ? null
+          : hasModifiedBoundary
+            ? boundaryGeometry?.trim() || null
+            : null
+        : boundaryGeometry?.trim() || null,
+      clearBoundary: isEditing ? clearBoundary : false,
+      isActive,
     };
 
     try {
@@ -145,7 +153,7 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="territory-form-title"
     >
-      <div className="modal-dialog modal-dialog-sm" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-dialog modal-dialog-lg" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <div className="modal-eyebrow">Territory Management</div>
@@ -165,11 +173,35 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} noValidate>
+        <form className="modal-form" onSubmit={handleSubmit} noValidate>
           <div className="modal-body">
             {submitError && (
               <div className="error-banner" role="alert" style={{ marginBottom: 0 }}>
                 <span>{submitError}</span>
+              </div>
+            )}
+
+            {initialTerritory?.parentTerritoryName && (
+              <div className="info-banner" role="note">
+                <Info size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>
+                  Legacy parent record detected ({initialTerritory.parentTerritoryName}).
+                  CivicPulse uses a flat territory model; saving preserves legacy
+                  references on the server without modifying parent links.
+                </span>
+              </div>
+            )}
+
+            {hadLegacyBoundary && !hasModifiedBoundary && (
+              <div className="warning-banner" role="alert">
+                <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>
+                  {hadLegacyBoundingBox
+                    ? 'This territory uses a legacy bounding-box boundary. '
+                    : 'This territory has a legacy or invalid boundary format. '}
+                  Editing only the name preserves the existing boundary record; draw a
+                  valid polygon on the map before activating it.
+                </span>
               </div>
             )}
 
@@ -181,9 +213,7 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
                 id="territory-name"
                 type="text"
                 className={`form-input ${fieldErrors.territoryName ? 'input-error' : ''}`}
-                placeholder={
-                  isProvince ? 'e.g., Western Province' : 'e.g., Colombo'
-                }
+                placeholder="e.g., Unawatuna Zone or Central Metro"
                 value={territoryName}
                 onChange={(e) => {
                   setTerritoryName(e.target.value);
@@ -200,110 +230,80 @@ export const TerritoryFormModal: React.FC<TerritoryFormModalProps> = ({
             </div>
 
             <div className="form-field">
-              <label htmlFor="territory-type" className="form-label">
-                Territory Type <span className="required-mark">*</span>
-              </label>
-              <select
-                id="territory-type"
-                className={`form-select ${fieldErrors.territoryType ? 'input-error' : ''}`}
-                value={territoryType}
-                onChange={(e) => handleTypeChange(e.target.value)}
-                disabled={submitting || hasChildDistricts}
-              >
-                <option value="PROVINCE">PROVINCE</option>
-                <option value="DISTRICT">DISTRICT</option>
-                {hasLegacyCustomType && initialTerritory?.territoryType && (
-                  <option value={initialTerritory.territoryType}>
-                    {initialTerritory.territoryType}
-                  </option>
-                )}
-              </select>
-              {hasChildDistricts && (
-                <span className="detail-muted">
-                  Type cannot be changed while {childDistrictCount} district
-                  {childDistrictCount === 1 ? ' is' : 's are'} nested under this province.
-                </span>
-              )}
-              {fieldErrors.territoryType && (
-                <span className="field-error">{fieldErrors.territoryType}</span>
-              )}
+              <div className="territory-status-row">
+                <div>
+                  <label
+                    htmlFor="territory-active-toggle"
+                    className="form-label"
+                    style={{ marginBottom: 2 }}
+                  >
+                    Territory Status
+                  </label>
+                  <span className="detail-muted">
+                    Only active territories with a valid drawn boundary participate in GPS issue lookup.
+                  </span>
+                </div>
+                <label className="territory-toggle-label" htmlFor="territory-active-toggle">
+                  <input
+                    id="territory-active-toggle"
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(e) => handleActiveToggle(e.target.checked)}
+                    disabled={submitting}
+                  />
+                  <span className={`badge ${isActive ? 'badge-success' : 'badge-pending'}`}>
+                    {isActive ? 'Active' : 'Inactive'}
+                  </span>
+                </label>
+              </div>
             </div>
 
-            {!isProvince && (
-              <div className="form-field">
-                <label htmlFor="territory-parent" className="form-label">
-                  Parent Province {isDistrict && <span className="required-mark">*</span>}
-                </label>
-                <select
-                  id="territory-parent"
-                  className={`form-select ${fieldErrors.parentTerritoryId ? 'input-error' : ''}`}
-                  value={parentTerritoryId}
-                  onChange={(e) => {
-                    setParentTerritoryId(e.target.value);
-                    if (fieldErrors.parentTerritoryId) {
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        parentTerritoryId: undefined,
-                      }));
-                    }
-                  }}
-                  disabled={submitting}
-                >
-                  <option value="">Select a Province...</option>
-                  {availableProvinces.map((province) => (
-                    <option
-                      key={province.territoryId}
-                      value={String(province.territoryId)}
-                    >
-                      {province.territoryName}
-                    </option>
-                  ))}
-                </select>
-                {fieldErrors.parentTerritoryId && (
-                  <span className="field-error">{fieldErrors.parentTerritoryId}</span>
-                )}
-              </div>
-            )}
-
-            {isProvince && (
-              <p className="detail-muted">
-                Provinces sit at the top level of the territory hierarchy and do not have a
-                parent territory.
-              </p>
-            )}
-
             <div className="form-field">
-              <label htmlFor="territory-boundary" className="form-label">
-                Boundary Geometry (Optional GeoJSON)
+              <label className="form-label">
+                Boundary Geometry {isActive && <span className="required-mark">*</span>}
               </label>
-              <textarea
-                id="territory-boundary"
-                className="form-textarea"
-                rows={2}
-                placeholder='Optional GeoJSON polygon or boundary data...'
+              <TerritoryBoundaryMap
                 value={boundaryGeometry}
-                onChange={(e) => setBoundaryGeometry(e.target.value)}
+                onChange={handleBoundaryChange}
                 disabled={submitting}
               />
+              {fieldErrors.boundaryGeometry && (
+                <span className="field-error">{fieldErrors.boundaryGeometry}</span>
+              )}
             </div>
           </div>
 
-          <div className="modal-footer">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary" disabled={submitting}>
-              {submitting
-                ? 'Saving...'
-                : isEditing
-                  ? 'Save Changes'
-                  : 'Create Territory'}
-            </button>
+          <div className={`modal-footer ${isEditing && onRequestDelete ? 'modal-footer-split' : ''}`}>
+            {isEditing && initialTerritory && onRequestDelete && (
+              <button
+                type="button"
+                className="btn-secondary btn-danger-outline"
+                onClick={() => onRequestDelete(initialTerritory)}
+                disabled={submitting}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Delete</span>
+              </button>
+            )}
+            <div className="action-group">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onClose}
+                disabled={submitting}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary" disabled={submitting}>
+                {submitting
+                  ? isEditing
+                    ? 'Updating...'
+                    : 'Saving...'
+                  : isEditing
+                    ? 'Update Territory'
+                    : 'Save Territory'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

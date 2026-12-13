@@ -2,7 +2,7 @@ import { apiClient } from '../../services/apiClient';
 import type { TerritoryItem, TerritoryPayload } from '../../types/territories';
 
 export const fetchTerritories = async (): Promise<TerritoryItem[]> => {
-  return (await apiClient('/api/territories')) as TerritoryItem[];
+  return (await apiClient('/api/territories/admin')) as TerritoryItem[];
 };
 
 export const createTerritory = async (payload: TerritoryPayload): Promise<TerritoryItem> => {

@@ -297,21 +297,12 @@ export const ensureValidAccessToken = async (): Promise<string | null> => {
 };
 
 export const logout = () => {
-  const idToken = sessionStorage.getItem(ID_TOKEN_KEY);
   clearSession();
   callbackExchangePromises.clear();
-
-  // Spring Authorization Server's OidcLogoutAuthenticationProvider accepts expired
-  // id_token_hint values (checking invalidation/audience/subject, not exp) while
-  // strictly validating post_logout_redirect_uri against registered URIs.
-  if (idToken && decodeJwt(idToken) && env.backendBaseUrl) {
-    const logoutUrl = new URL(`${env.backendBaseUrl}/connect/logout`);
-    logoutUrl.searchParams.set('id_token_hint', idToken);
-    logoutUrl.searchParams.set('post_logout_redirect_uri', env.adminPostLogoutRedirectUri);
-    window.location.assign(logoutUrl.toString());
-    return;
-  }
-
+  // Redirect directly to /login using replace() so history cannot restore the
+  // previous authenticated view. Deployed develop (dee45a6) does not register
+  // postLogoutRedirectUris for civicpulse-admin-web-client on /connect/logout,
+  // and startLogin() sends prompt=login so the next sign-in forces fresh auth.
   window.location.replace('/login');
 };
 

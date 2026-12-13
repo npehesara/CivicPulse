@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { KeyRound, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { DeleteDepartmentModal } from './DeleteDepartmentModal';
+import { DepartmentCredentialsModal } from './DepartmentCredentialsModal';
 import { DepartmentFormModal } from './DepartmentFormModal';
 import {
   createDepartment,
@@ -8,6 +9,7 @@ import {
   fetchDepartments,
   fetchDepartmentTerritories,
   updateDepartment,
+  updateDepartmentCredentials,
 } from './departmentsService';
 import type { TerritoryOption } from '../../types/complaints';
 import type { DepartmentItem, DepartmentPayload } from '../../types/departments';
@@ -26,6 +28,7 @@ export const DepartmentsPage: React.FC = () => {
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingDepartment, setEditingDepartment] = useState<DepartmentItem | null>(null);
+  const [credentialsDepartment, setCredentialsDepartment] = useState<DepartmentItem | null>(null);
   const [deletingDepartment, setDeletingDepartment] = useState<DepartmentItem | null>(null);
 
   const currentKey = `${territoryFilter}::${reloadCount}`;
@@ -114,13 +117,23 @@ export const DepartmentsPage: React.FC = () => {
     setReloadCount((c) => c + 1);
   };
 
+  const handleCredentialsSubmit = async (departmentId: number, password: string) => {
+    const updated = await updateDepartmentCredentials(departmentId, { password });
+    setCredentialsDepartment(null);
+    setSuccessMessage(
+      `Portal credentials updated for "${updated.departmentName}".`
+    );
+    setReloadCount((c) => c + 1);
+  };
+
   const hasActiveFilters = Boolean(searchName) || Boolean(territoryFilter);
 
-  const districtTerritories = territories.filter(
-    (t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE'
-  );
-  const provinceTerritories = territories.filter(
-    (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+  const sortedTerritories = useMemo(
+    () =>
+      [...territories].sort((a, b) =>
+        a.territoryName.localeCompare(b.territoryName)
+      ),
+    [territories]
   );
 
   return (
@@ -199,24 +212,11 @@ export const DepartmentsPage: React.FC = () => {
               onChange={(e) => setTerritoryFilter(e.target.value)}
             >
               <option value="">All Territories</option>
-              {districtTerritories.length > 0 && (
-                <optgroup label="Districts & Localities">
-                  {districtTerritories.map((t) => (
-                    <option key={t.territoryId} value={String(t.territoryId)}>
-                      {t.territoryName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {provinceTerritories.length > 0 && (
-                <optgroup label="Provinces">
-                  {provinceTerritories.map((t) => (
-                    <option key={t.territoryId} value={String(t.territoryId)}>
-                      {t.territoryName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {sortedTerritories.map((t) => (
+                <option key={t.territoryId} value={String(t.territoryId)}>
+                  {t.territoryName}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -249,19 +249,20 @@ export const DepartmentsPage: React.FC = () => {
                 <th>Contact Number</th>
                 <th>Email</th>
                 <th>Territory</th>
+                <th>Portal Account</th>
                 <th className="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="table-empty">
+                  <td colSpan={6} className="table-empty">
                     Loading institutional profiles...
                   </td>
                 </tr>
               ) : filteredDepartments.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="table-empty">
+                  <td colSpan={6} className="table-empty">
                     {hasActiveFilters
                       ? 'No institutions match your search or territory filter.'
                       : 'No institutional profiles found.'}
@@ -285,8 +286,28 @@ export const DepartmentsPage: React.FC = () => {
                         <span className="badge badge-neutral">Unassigned</span>
                       )}
                     </td>
+                    <td>
+                      {dept.hasAccount ? (
+                        <span className="badge badge-success">Account Linked</span>
+                      ) : (
+                        <span className="badge badge-neutral">Not Provisioned</span>
+                      )}
+                    </td>
                     <td className="text-right">
                       <div className="action-group">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => setCredentialsDepartment(dept)}
+                          aria-label={
+                            dept.hasAccount
+                              ? `Reset password for ${dept.departmentName}`
+                              : `Provision account for ${dept.departmentName}`
+                          }
+                        >
+                          <KeyRound size={14} aria-hidden="true" />
+                          <span>{dept.hasAccount ? 'Reset Password' : 'Provision'}</span>
+                        </button>
                         <button
                           type="button"
                           className="btn-secondary"
@@ -340,6 +361,15 @@ export const DepartmentsPage: React.FC = () => {
           department={deletingDepartment}
           onConfirm={handleConfirmDelete}
           onClose={() => setDeletingDepartment(null)}
+        />
+      )}
+
+      {credentialsDepartment && (
+        <DepartmentCredentialsModal
+          key={`cred-${credentialsDepartment.departmentId}`}
+          department={credentialsDepartment}
+          onSubmit={handleCredentialsSubmit}
+          onClose={() => setCredentialsDepartment(null)}
         />
       )}
     </div>

@@ -223,11 +223,8 @@ export const ComplaintsPage: React.FC = () => {
     Boolean(severity) ||
     Boolean(visibility);
 
-  const districtTerritories = territories.filter(
-    (t) => (t.territoryType || '').toUpperCase() !== 'PROVINCE'
-  );
-  const provinceTerritories = territories.filter(
-    (t) => (t.territoryType || '').toUpperCase() === 'PROVINCE'
+  const sortedTerritories = [...territories].sort((a, b) =>
+    a.territoryName.localeCompare(b.territoryName)
   );
 
   return (
@@ -290,24 +287,11 @@ export const ComplaintsPage: React.FC = () => {
               }}
             >
               <option value="">All Territories</option>
-              {districtTerritories.length > 0 && (
-                <optgroup label="Districts & Localities">
-                  {districtTerritories.map((t) => (
-                    <option key={t.territoryId} value={String(t.territoryId)}>
-                      {t.territoryName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {provinceTerritories.length > 0 && (
-                <optgroup label="Provinces">
-                  {provinceTerritories.map((t) => (
-                    <option key={t.territoryId} value={String(t.territoryId)}>
-                      {t.territoryName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {sortedTerritories.map((t) => (
+                <option key={t.territoryId} value={String(t.territoryId)}>
+                  {t.territoryName}
+                </option>
+              ))}
             </select>
           </div>
 

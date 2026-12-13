@@ -1,18 +1,18 @@
-export type TerritoryType = 'PROVINCE' | 'DISTRICT' | string;
-
 export interface TerritoryItem {
   territoryId: number;
   territoryName: string;
-  territoryType: TerritoryType | null;
+  territoryType: string | null;
   parentTerritoryId: number | null;
   parentTerritoryName: string | null;
   boundaryGeometry: string | null;
+  isActive: boolean;
   createdAt: string | null;
 }
 
 export interface TerritoryPayload {
   territoryName: string;
-  territoryType: TerritoryType;
-  parentTerritoryId: number | null;
+  territoryType: string;
   boundaryGeometry: string | null;
+  clearBoundary?: boolean;
+  isActive: boolean;
 }

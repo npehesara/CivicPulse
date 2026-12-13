@@ -1,9 +1,13 @@
 import { apiClient } from '../../services/apiClient';
 import type { TerritoryOption } from '../../types/complaints';
-import type { DepartmentItem, DepartmentPayload } from '../../types/departments';
+import type {
+  DepartmentCredentialsPayload,
+  DepartmentItem,
+  DepartmentPayload,
+} from '../../types/departments';
 
 export const fetchDepartmentTerritories = async (): Promise<TerritoryOption[]> => {
-  return (await apiClient('/api/territories')) as TerritoryOption[];
+  return (await apiClient('/api/territories/admin')) as TerritoryOption[];
 };
 
 export const fetchDepartments = async (territoryId?: string): Promise<DepartmentItem[]> => {
@@ -35,4 +39,14 @@ export const deleteDepartment = async (departmentId: number): Promise<void> => {
   await apiClient(`/api/departments/${departmentId}`, {
     method: 'DELETE',
   });
+};
+
+export const updateDepartmentCredentials = async (
+  departmentId: number,
+  payload: DepartmentCredentialsPayload
+): Promise<DepartmentItem> => {
+  return (await apiClient(`/api/departments/${departmentId}/credentials`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })) as DepartmentItem;
 };
