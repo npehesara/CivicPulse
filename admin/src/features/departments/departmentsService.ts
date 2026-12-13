@@ -1,10 +1,6 @@
 import { apiClient } from '../../services/apiClient';
 import type { TerritoryOption } from '../../types/complaints';
-import type {
-  DepartmentCredentialsPayload,
-  DepartmentItem,
-  DepartmentPayload,
-} from '../../types/departments';
+import type { DepartmentItem, DepartmentPayload } from '../../types/departments';
 
 export const fetchDepartmentTerritories = async (): Promise<TerritoryOption[]> => {
   return (await apiClient('/api/territories/admin')) as TerritoryOption[];
@@ -41,12 +37,15 @@ export const deleteDepartment = async (departmentId: number): Promise<void> => {
   });
 };
 
-export const updateDepartmentCredentials = async (
-  departmentId: number,
-  payload: DepartmentCredentialsPayload
-): Promise<DepartmentItem> => {
-  return (await apiClient(`/api/departments/${departmentId}/credentials`, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  })) as DepartmentItem;
+export const launchDepartmentPasswordPage = async (
+  departmentId: number
+): Promise<string> => {
+  const res = (await apiClient(`/api/departments/${departmentId}/password-launch`, {
+    method: 'POST',
+  })) as { launchUrl?: string };
+
+  if (!res?.launchUrl) {
+    throw new Error('Backend did not return a hosted password launch URL.');
+  }
+  return res.launchUrl;
 };

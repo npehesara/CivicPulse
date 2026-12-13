@@ -8,8 +8,8 @@ import {
   deleteDepartment,
   fetchDepartments,
   fetchDepartmentTerritories,
+  launchDepartmentPasswordPage,
   updateDepartment,
-  updateDepartmentCredentials,
 } from './departmentsService';
 import type { TerritoryOption } from '../../types/complaints';
 import type { DepartmentItem, DepartmentPayload } from '../../types/departments';
@@ -29,6 +29,7 @@ export const DepartmentsPage: React.FC = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingDepartment, setEditingDepartment] = useState<DepartmentItem | null>(null);
   const [credentialsDepartment, setCredentialsDepartment] = useState<DepartmentItem | null>(null);
+  const [initialLaunchUrl, setInitialLaunchUrl] = useState<string | undefined>(undefined);
   const [deletingDepartment, setDeletingDepartment] = useState<DepartmentItem | null>(null);
 
   const currentKey = `${territoryFilter}::${reloadCount}`;
@@ -99,13 +100,31 @@ export const DepartmentsPage: React.FC = () => {
     if (editingDepartment) {
       const updated = await updateDepartment(editingDepartment.departmentId, payload);
       setSuccessMessage(`Updated "${updated.departmentName}" successfully.`);
+      setIsFormOpen(false);
+      setEditingDepartment(null);
+      setReloadCount((c) => c + 1);
     } else {
       const created = await createDepartment(payload);
-      setSuccessMessage(`Added "${created.departmentName}" successfully.`);
+      setIsFormOpen(false);
+      setEditingDepartment(null);
+      setReloadCount((c) => c + 1);
+
+      try {
+        const launchUrl = await launchDepartmentPasswordPage(created.departmentId);
+        window.open(launchUrl, '_blank', 'noopener,noreferrer');
+        setInitialLaunchUrl(launchUrl);
+        setCredentialsDepartment(created);
+        setSuccessMessage(
+          `Created "${created.departmentName}". Complete initial password setup on the hosted CivicPulse page.`
+        );
+      } catch {
+        setInitialLaunchUrl(undefined);
+        setCredentialsDepartment(created);
+        setSuccessMessage(
+          `Created "${created.departmentName}". Use the password setup dialog to open the hosted password page.`
+        );
+      }
     }
-    setIsFormOpen(false);
-    setEditingDepartment(null);
-    setReloadCount((c) => c + 1);
   };
 
   const handleConfirmDelete = async () => {
@@ -117,12 +136,9 @@ export const DepartmentsPage: React.FC = () => {
     setReloadCount((c) => c + 1);
   };
 
-  const handleCredentialsSubmit = async (departmentId: number, password: string) => {
-    const updated = await updateDepartmentCredentials(departmentId, { password });
+  const handleCredentialsDone = () => {
     setCredentialsDepartment(null);
-    setSuccessMessage(
-      `Portal credentials updated for "${updated.departmentName}".`
-    );
+    setInitialLaunchUrl(undefined);
     setReloadCount((c) => c + 1);
   };
 
@@ -298,15 +314,18 @@ export const DepartmentsPage: React.FC = () => {
                         <button
                           type="button"
                           className="btn-secondary"
-                          onClick={() => setCredentialsDepartment(dept)}
+                          onClick={() => {
+                            setInitialLaunchUrl(undefined);
+                            setCredentialsDepartment(dept);
+                          }}
                           aria-label={
                             dept.hasAccount
                               ? `Reset password for ${dept.departmentName}`
-                              : `Provision account for ${dept.departmentName}`
+                              : `Set initial password for ${dept.departmentName}`
                           }
                         >
                           <KeyRound size={14} aria-hidden="true" />
-                          <span>{dept.hasAccount ? 'Reset Password' : 'Provision'}</span>
+                          <span>{dept.hasAccount ? 'Reset Password' : 'Set Password'}</span>
                         </button>
                         <button
                           type="button"
@@ -348,6 +367,12 @@ export const DepartmentsPage: React.FC = () => {
           initialDepartment={editingDepartment}
           territories={territories}
           onSubmit={handleFormSubmit}
+          onResetPassword={(dept) => {
+            setIsFormOpen(false);
+            setEditingDepartment(null);
+            setInitialLaunchUrl(undefined);
+            setCredentialsDepartment(dept);
+          }}
           onClose={() => {
             setIsFormOpen(false);
             setEditingDepartment(null);
@@ -368,8 +393,13 @@ export const DepartmentsPage: React.FC = () => {
         <DepartmentCredentialsModal
           key={`cred-${credentialsDepartment.departmentId}`}
           department={credentialsDepartment}
-          onSubmit={handleCredentialsSubmit}
-          onClose={() => setCredentialsDepartment(null)}
+          initialLaunchUrl={initialLaunchUrl}
+          onLaunchHostedPage={launchDepartmentPasswordPage}
+          onDone={handleCredentialsDone}
+          onClose={() => {
+            setCredentialsDepartment(null);
+            setInitialLaunchUrl(undefined);
+          }}
         />
       )}
     </div>

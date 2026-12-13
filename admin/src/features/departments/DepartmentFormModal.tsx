@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Lock, X } from 'lucide-react';
+import { KeyRound, Lock, X } from 'lucide-react';
 import type { TerritoryOption } from '../../types/complaints';
 import type { DepartmentItem, DepartmentPayload } from '../../types/departments';
 
@@ -7,6 +7,7 @@ interface DepartmentFormModalProps {
   initialDepartment: DepartmentItem | null;
   territories: TerritoryOption[];
   onSubmit: (payload: DepartmentPayload) => Promise<void>;
+  onResetPassword?: (department: DepartmentItem) => void;
   onClose: () => void;
 }
 
@@ -14,17 +15,15 @@ interface FormErrors {
   departmentName?: string;
   territoryId?: string;
   email?: string;
-  officialPassword?: string;
-  confirmPassword?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MIN_PASSWORD_LENGTH = 8;
 
 export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
   initialDepartment,
   territories,
   onSubmit,
+  onResetPassword,
   onClose,
 }) => {
   const isEditing = Boolean(initialDepartment);
@@ -43,11 +42,6 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
     initialDepartment?.territoryId ? String(initialDepartment.territoryId) : ''
   );
 
-  const [officialPassword, setOfficialPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
   const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -63,8 +57,6 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !submitting) {
-        setOfficialPassword('');
-        setConfirmPassword('');
         onClose();
       }
     };
@@ -74,8 +66,6 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
 
   const handleSafeClose = () => {
     if (submitting) return;
-    setOfficialPassword('');
-    setConfirmPassword('');
     onClose();
   };
 
@@ -90,20 +80,6 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
     const trimmedEmail = email.trim();
     if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
       errors.email = 'Please enter a valid email address.';
-    }
-    if (!isEditing) {
-      if (!officialPassword) {
-        errors.officialPassword = 'Official portal password is required.';
-      } else if (!officialPassword.trim()) {
-        errors.officialPassword = 'Password cannot be blank or whitespace only.';
-      } else if (officialPassword.length < MIN_PASSWORD_LENGTH) {
-        errors.officialPassword = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-      }
-      if (!confirmPassword) {
-        errors.confirmPassword = 'Please confirm the portal password.';
-      } else if (officialPassword !== confirmPassword) {
-        errors.confirmPassword = 'Passwords do not match.';
-      }
     }
     return errors;
   };
@@ -128,13 +104,10 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
       contactNumber: contactNumber.trim() || null,
       email: email.trim() || null,
       territoryId: Number(territoryId),
-      ...(!isEditing && officialPassword ? { officialPassword } : {}),
     };
 
     try {
       await onSubmit(payload);
-      setOfficialPassword('');
-      setConfirmPassword('');
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Failed to save department.';
@@ -290,91 +263,44 @@ export const DepartmentFormModal: React.FC<DepartmentFormModalProps> = ({
               <div className="credentials-box">
                 <div className="credentials-box-header">
                   <Lock size={15} aria-hidden="true" />
-                  <span>Department Portal Account (OFFICIAL)</span>
+                  <span>Hosted Portal Password Setup</span>
                 </div>
-
-                <div className="form-field">
-                  <label htmlFor="dept-password" className="form-label">
-                    Official Portal Password <span className="required-mark">*</span>
-                  </label>
-                  <div className="password-input-wrap">
-                    <input
-                      id="dept-password"
-                      type={showPassword ? 'text' : 'password'}
-                      className={`form-input with-toggle ${fieldErrors.officialPassword ? 'input-error' : ''}`}
-                      placeholder="Minimum 8 characters"
-                      autoComplete="new-password"
-                      value={officialPassword}
-                      onChange={(e) => {
-                        setOfficialPassword(e.target.value);
-                        if (fieldErrors.officialPassword) {
-                          setFieldErrors((prev) => ({ ...prev, officialPassword: undefined }));
-                        }
-                      }}
-                      disabled={submitting}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="password-toggle-btn"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      aria-pressed={showPassword}
-                      disabled={submitting}
-                    >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
-                  {fieldErrors.officialPassword && (
-                    <span className="field-error">{fieldErrors.officialPassword}</span>
-                  )}
-                </div>
-
-                <div className="form-field">
-                  <label htmlFor="dept-confirm-password" className="form-label">
-                    Confirm Password <span className="required-mark">*</span>
-                  </label>
-                  <div className="password-input-wrap">
-                    <input
-                      id="dept-confirm-password"
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      className={`form-input with-toggle ${fieldErrors.confirmPassword ? 'input-error' : ''}`}
-                      placeholder="Re-enter portal password"
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => {
-                        setConfirmPassword(e.target.value);
-                        if (fieldErrors.confirmPassword) {
-                          setFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
-                        }
-                      }}
-                      disabled={submitting}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="password-toggle-btn"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
-                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                      aria-pressed={showConfirmPassword}
-                      disabled={submitting}
-                    >
-                      {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
-                  {fieldErrors.confirmPassword && (
-                    <span className="field-error">{fieldErrors.confirmPassword}</span>
-                  )}
-                </div>
+                <p className="detail-muted" style={{ margin: 0 }}>
+                  Passwords are never entered in the Admin portal. After creating this
+                  department, the secure CivicPulse password setup page will open so you can
+                  configure its initial <code>OFFICIAL</code> login password directly on the
+                  server.
+                </p>
               </div>
             ) : (
-              <p className="detail-muted">
-                Portal account status:{' '}
-                <strong>
-                  {initialDepartment?.hasAccount ? 'Provisioned' : 'Not Provisioned'}
-                </strong>
-                . Use the &ldquo;{initialDepartment?.hasAccount ? 'Reset Password' : 'Provision Password'}&rdquo; action in the table to manage portal login credentials.
-              </p>
+              <div className="credentials-box">
+                <div className="credentials-box-header">
+                  <Lock size={15} aria-hidden="true" />
+                  <span>Portal Account &amp; Password</span>
+                </div>
+                <p className="detail-muted" style={{ margin: '0 0 10px' }}>
+                  Account status:{' '}
+                  <strong>
+                    {initialDepartment?.hasAccount ? 'Account Linked' : 'Not Provisioned'}
+                  </strong>
+                  . Saving ordinary details will not reset the department password.
+                </p>
+                {initialDepartment && onResetPassword && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => onResetPassword(initialDepartment)}
+                    disabled={submitting}
+                  >
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>
+                      {initialDepartment.hasAccount
+                        ? 'Reset Department Password'
+                        : 'Set Initial Password'}
+                    </span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
