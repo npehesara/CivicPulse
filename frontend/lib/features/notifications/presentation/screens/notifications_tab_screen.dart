@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../issues/presentation/screens/issue_detail_screen.dart';
+import '../../../messages/presentation/controllers/message_controller.dart';
+import '../../../messages/presentation/screens/messages_tab_screen.dart';
 import '../controllers/notification_controller.dart';
 
 class NotificationsTabScreen extends StatefulWidget {
@@ -58,6 +60,88 @@ class _NotificationsTabScreenState extends State<NotificationsTabScreen> {
   @override
   Widget build(BuildContext context) {
     final notifController = context.watch<NotificationController>();
+    final msgController = context.watch<MessageController>();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.surfaceVariant,
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          elevation: 0,
+          title: const Text(
+            'Activity',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+              fontSize: 19,
+            ),
+          ),
+          bottom: TabBar(
+            labelColor: AppColors.primary,
+            unselectedLabelColor: AppColors.textSecondary,
+            indicatorColor: AppColors.primary,
+            indicatorWeight: 3,
+            labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            tabs: [
+              Tab(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Notifications'),
+                    if (notifController.unreadCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppColors.error,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${notifController.unreadCount}',
+                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Tab(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Messages'),
+                    if (msgController.totalUnreadCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${msgController.totalUnreadCount}',
+                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _buildNotificationsBody(context, notifController),
+            const MessagesTabScreen(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationsBody(BuildContext context, NotificationController notifController) {
     final notifications = notifController.notifications;
 
     if (notifController.isLoading) {
@@ -152,7 +236,10 @@ class _NotificationsTabScreenState extends State<NotificationsTabScreen> {
                       width: notif.isRead ? 1.0 : 1.5,
                     ),
                   ),
-                  child: ListTile(
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     leading: CircleAvatar(
                       radius: 20,
@@ -182,16 +269,17 @@ class _NotificationsTabScreenState extends State<NotificationsTabScreen> {
                         ),
                       ],
                     ),
-                    onTap: () {
-                      notifController.markAsRead(notif.notificationId);
-                      if (notif.issueId != null) {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => IssueDetailScreen(issueId: notif.issueId!),
-                          ),
-                        );
-                      }
-                    },
+                      onTap: () {
+                        notifController.markAsRead(notif.notificationId);
+                        if (notif.issueId != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => IssueDetailScreen(issueId: notif.issueId!),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                   ),
                 );
               },

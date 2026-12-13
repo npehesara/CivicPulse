@@ -15,6 +15,7 @@ class IssueModel {
   final int? userId;
   final String? userFullName;
   final String? userEmail;
+  final String? userProfileImage;
   final int? categoryId;
   final String? categoryName;
   final int? territoryId;
@@ -43,6 +44,7 @@ class IssueModel {
     this.userId,
     this.userFullName,
     this.userEmail,
+    this.userProfileImage,
     this.categoryId,
     this.categoryName,
     this.territoryId,
@@ -57,9 +59,31 @@ class IssueModel {
     this.images = const [],
   });
 
+  static List<IssueImageModel> _parseImages(dynamic rawImages) {
+    if (rawImages is! List) return const [];
+    final parsed = <IssueImageModel>[];
+    for (final item in rawImages) {
+      if (item is Map<String, dynamic>) {
+        final model = IssueImageModel.fromJson(item);
+        if (model.imageUrl.isNotEmpty) {
+          parsed.add(model);
+        }
+      } else if (item is Map) {
+        final model = IssueImageModel.fromJson(Map<String, dynamic>.from(item));
+        if (model.imageUrl.isNotEmpty) {
+          parsed.add(model);
+        }
+      } else if (item is String && item.trim().isNotEmpty) {
+        parsed.add(IssueImageModel(imageId: 0, imageUrl: item.trim()));
+      }
+    }
+    return parsed;
+  }
+
   factory IssueModel.fromJson(Map<String, dynamic> json) {
+    final rawIssueId = json['issueId'] ?? json['id'];
     return IssueModel(
-      issueId: json['issueId'] is int ? json['issueId'] : int.tryParse('${json['issueId']}') ?? 0,
+      issueId: rawIssueId is int ? rawIssueId : int.tryParse('$rawIssueId') ?? 0,
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       latitude: (json['latitude'] is num) ? (json['latitude'] as num).toDouble() : null,
@@ -73,6 +97,7 @@ class IssueModel {
       userId: json['userId'] is int ? json['userId'] : int.tryParse('${json['userId']}'),
       userFullName: json['userFullName']?.toString() ?? 'Citizen',
       userEmail: json['userEmail']?.toString(),
+      userProfileImage: json['userProfileImage']?.toString(),
       categoryId: json['categoryId'] is int ? json['categoryId'] : int.tryParse('${json['categoryId']}'),
       categoryName: json['categoryName']?.toString(),
       territoryId: json['territoryId'] is int ? json['territoryId'] : int.tryParse('${json['territoryId']}'),
@@ -84,9 +109,7 @@ class IssueModel {
       upvoteCount: json['upvoteCount'] is int ? json['upvoteCount'] : int.tryParse('${json['upvoteCount']}') ?? 0,
       commentCount: json['commentCount'] is int ? json['commentCount'] : int.tryParse('${json['commentCount']}') ?? 0,
       hasUpvoted: json['hasUpvoted'] == true,
-      images: (json['images'] is List)
-          ? (json['images'] as List).map((i) => IssueImageModel.fromJson(i as Map<String, dynamic>)).toList()
-          : [],
+      images: _parseImages(json['images']),
     );
   }
 
@@ -105,6 +128,7 @@ class IssueModel {
     int? userId,
     String? userFullName,
     String? userEmail,
+    String? userProfileImage,
     int? categoryId,
     String? categoryName,
     int? territoryId,
@@ -133,6 +157,7 @@ class IssueModel {
       userId: userId ?? this.userId,
       userFullName: userFullName ?? this.userFullName,
       userEmail: userEmail ?? this.userEmail,
+      userProfileImage: userProfileImage ?? this.userProfileImage,
       categoryId: categoryId ?? this.categoryId,
       categoryName: categoryName ?? this.categoryName,
       territoryId: territoryId ?? this.territoryId,
@@ -164,6 +189,7 @@ class IssueModel {
       'userId': userId,
       'userFullName': userFullName,
       'userEmail': userEmail,
+      'userProfileImage': userProfileImage,
       'categoryId': categoryId,
       'categoryName': categoryName,
       'territoryId': territoryId,

@@ -1,3 +1,4 @@
+import '../../../../core/utils/image_utils.dart';
 import '../models/category_model.dart';
 import '../models/comment_model.dart';
 import '../models/department_model.dart';
@@ -33,10 +34,18 @@ abstract class IssueRepository {
 
   Future<IssueModel> getIssueById(int id);
   Future<IssueModel> createIssue(Map<String, dynamic> body);
+  Future<IssueModel> createIssueWithImages(
+    Map<String, dynamic> issueBody,
+    List<ProcessedImageResult> images,
+  );
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body);
   Future<void> deleteIssue(int id);
   Future<List<CategoryModel>> getCategories();
   Future<List<TerritoryModel>> getTerritories();
+  Future<TerritoryModel> lookupTerritoryByCoordinates({
+    required double latitude,
+    required double longitude,
+  });
   Future<List<DepartmentModel>> getDepartments({int? territoryId});
   Future<List<StatusModel>> getStatuses();
   Future<List<CommentModel>> getComments(int issueId);
@@ -110,6 +119,13 @@ class IssueRepositoryImpl implements IssueRepository {
   Future<IssueModel> createIssue(Map<String, dynamic> body) => apiService.createIssue(body);
 
   @override
+  Future<IssueModel> createIssueWithImages(
+    Map<String, dynamic> issueBody,
+    List<ProcessedImageResult> images,
+  ) =>
+      apiService.createIssueWithImages(issueBody, images);
+
+  @override
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body) => apiService.updateIssue(id, body);
 
   @override
@@ -120,6 +136,13 @@ class IssueRepositoryImpl implements IssueRepository {
 
   @override
   Future<List<TerritoryModel>> getTerritories() => apiService.getTerritories();
+
+  @override
+  Future<TerritoryModel> lookupTerritoryByCoordinates({
+    required double latitude,
+    required double longitude,
+  }) =>
+      apiService.lookupTerritoryByCoordinates(latitude: latitude, longitude: longitude);
 
   @override
   Future<List<DepartmentModel>> getDepartments({int? territoryId}) => apiService.getDepartments(territoryId: territoryId);

@@ -1,3 +1,4 @@
+import 'package:civicpulse_frontend/core/utils/image_utils.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/user_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/category_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/comment_model.dart';
@@ -60,6 +61,14 @@ class StubIssueRepository implements IssueRepository {
         createdAt: '2026-09-02T00:00:00',
         updatedAt: '2026-09-02T00:00:00',
       );
+
+  @override
+  Future<IssueModel> createIssueWithImages(Map<String, dynamic> issueBody, List<ProcessedImageResult> images) async =>
+      createIssue(issueBody);
+
+  @override
+  Future<TerritoryModel> lookupTerritoryByCoordinates({required double latitude, required double longitude}) async =>
+      const TerritoryModel(territoryId: 1, territoryName: 'Colombo', regionType: 'DISTRICT');
 
   @override
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body) async => const IssueModel(

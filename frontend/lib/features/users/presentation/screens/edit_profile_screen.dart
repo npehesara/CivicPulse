@@ -7,12 +7,17 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/constants/api_constants.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_text_field.dart';
 import '../../../authentication/presentation/controllers/auth_controller.dart';
+import '../../../authentication/presentation/screens/login_screen.dart';
 import '../../../issues/data/models/default_territories.dart';
 import '../../../issues/data/models/territory_model.dart';
 import '../../../issues/data/repositories/issue_repository.dart';
@@ -22,8 +27,15 @@ import '../controllers/profile_controller.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserProfileModel profile;
+  final Future<String> Function()? onRequestChangePasswordUrl;
+  final Future<bool> Function(Uri uri)? onOpenExternalUrl;
 
-  const EditProfileScreen({super.key, required this.profile});
+  const EditProfileScreen({
+    super.key,
+    required this.profile,
+    this.onRequestChangePasswordUrl,
+    this.onOpenExternalUrl,
+  });
 
   @override
   State<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -63,6 +75,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _hasSearchError = false;
 
   bool _isSaving = false;
+  bool _isLaunchingPasswordChange = false;
 
   @override
   void initState() {
@@ -415,168 +428,94 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     } catch (_) {}
   }
 
-  // ==================== CHANGE PASSWORD DIALOG ====================
+  // ==================== CHANGE PASSWORD HOSTED PAGE ====================
 
-  void _showChangePasswordModal() {
-    final currentPassCtrl = TextEditingController();
-    final newPassCtrl = TextEditingController();
-    final confirmPassCtrl = TextEditingController();
-    final passFormKey = GlobalKey<FormState>();
-
-    bool obscureCurrent = true;
-    bool obscureNew = true;
-    bool obscureConfirm = true;
-    bool isSubmitting = false;
-    String? passError;
+  Future<void> _launchHostedChangePasswordPage() async {
+    if (_isLaunchingPasswordChange) return;
+    setState(() => _isLaunchingPasswordChange = true);
 
     final messenger = ScaffoldMessenger.of(context);
-    final profileCtrl = context.read<ProfileController>();
+    final authCtrl = context.read<AuthController>();
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (modalContext, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 24,
-                bottom: MediaQuery.of(modalContext).viewInsets.bottom + 24,
+    try {
+      String launchUrlString;
+      if (widget.onRequestChangePasswordUrl != null) {
+        launchUrlString = await widget.onRequestChangePasswordUrl!();
+      } else {
+        final apiClient = context.read<ApiClient>();
+        final res = await apiClient.post(ApiConstants.userChangePasswordLaunchEndpoint);
+        if (res is! Map || res['launchUrl'] == null || res['launchUrl'].toString().trim().isEmpty) {
+          throw Exception('Invalid change-password launch response');
+        }
+        launchUrlString = res['launchUrl'].toString().trim();
+      }
+
+      final uri = Uri.parse(launchUrlString);
+      final opened = widget.onOpenExternalUrl != null
+          ? await widget.onOpenExternalUrl!(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
+
+      if (!opened) {
+        throw Exception('Could not open browser for password change');
+      }
+
+      if (!mounted) return;
+      final completed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text(
+            'Complete Password Change',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+          ),
+          content: const Text(
+            'Complete your password change on the CivicPulse page in your browser. Once updated, your existing sessions will be signed out and you must log in again.',
+            style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Not Now'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
               ),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: passFormKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Change Password',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: AppColors.textMuted),
-                            onPressed: () => Navigator.of(modalContext).pop(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (passError != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.errorBackground,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.error),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.error_outline, size: 18, color: AppColors.error),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(passError!, style: const TextStyle(fontSize: 13, color: AppColors.error)),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      CustomTextField(
-                        controller: currentPassCtrl,
-                        label: 'Current Password',
-                        obscureText: obscureCurrent,
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureCurrent ? Icons.visibility_off : Icons.visibility, color: AppColors.textMuted),
-                          onPressed: () => setModalState(() => obscureCurrent = !obscureCurrent),
-                        ),
-                        validator: (val) {
-                          if (val == null || val.isEmpty) return 'Current password is required';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      CustomTextField(
-                        controller: newPassCtrl,
-                        label: 'New Password (min 8 characters)',
-                        obscureText: obscureNew,
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureNew ? Icons.visibility_off : Icons.visibility, color: AppColors.textMuted),
-                          onPressed: () => setModalState(() => obscureNew = !obscureNew),
-                        ),
-                        validator: (val) {
-                          if (val == null || val.length < 8) return 'Must be at least 8 characters';
-                          if (val == currentPassCtrl.text) return 'New password must be different';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      CustomTextField(
-                        controller: confirmPassCtrl,
-                        label: 'Confirm New Password',
-                        obscureText: obscureConfirm,
-                        suffixIcon: IconButton(
-                          icon: Icon(obscureConfirm ? Icons.visibility_off : Icons.visibility, color: AppColors.textMuted),
-                          onPressed: () => setModalState(() => obscureConfirm = !obscureConfirm),
-                        ),
-                        validator: (val) {
-                          if (val != newPassCtrl.text) return 'Passwords do not match';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 24),
-                      CustomButton(
-                        text: 'Update Password',
-                        isLoading: isSubmitting,
-                        onPressed: () async {
-                          if (!passFormKey.currentState!.validate()) return;
-                          setModalState(() {
-                            isSubmitting = true;
-                            passError = null;
-                          });
+              child: const Text('Sign In Again'),
+            ),
+          ],
+        ),
+      );
 
-                          final success = await profileCtrl.changePassword(
-                                currentPassword: currentPassCtrl.text,
-                                newPassword: newPassCtrl.text,
-                                confirmPassword: confirmPassCtrl.text,
-                              );
-
-                          if (!modalContext.mounted) return;
-
-                          if (success) {
-                            Navigator.of(modalContext).pop();
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('Password changed successfully!'),
-                                backgroundColor: AppColors.success,
-                              ),
-                            );
-                          } else {
-                            final err = profileCtrl.errorMessage;
-                            setModalState(() {
-                              isSubmitting = false;
-                              passError = err ?? 'Failed to update password. Check current password.';
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+      if (completed == true && mounted) {
+        await authCtrl.logout();
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
         );
-      },
-    );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Unable to open password change page: ${e.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLaunchingPasswordChange = false);
+      }
+    }
   }
 
   // ==================== SAVE PROFILE ====================
@@ -1044,12 +983,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ),
                     ),
                     OutlinedButton(
-                      onPressed: _showChangePasswordModal,
+                      onPressed: _isLaunchingPasswordChange ? null : _launchHostedChangePasswordPage,
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: AppColors.primary),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
-                      child: const Text('Change', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
+                      child: Text(
+                        _isLaunchingPasswordChange ? 'Opening...' : 'Change Password',
+                        style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),

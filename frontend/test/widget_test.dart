@@ -1,5 +1,6 @@
 import 'package:civicpulse_frontend/core/network/api_client.dart';
 import 'package:civicpulse_frontend/core/storage/session_manager.dart';
+import 'package:civicpulse_frontend/core/utils/image_utils.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/auth_response_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/login_request_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/register_request_model.dart';
@@ -108,6 +109,14 @@ class MockIssueRepository implements IssueRepository {
         createdAt: '2026-09-02T00:00:00',
         updatedAt: '2026-09-02T00:00:00',
       );
+
+  @override
+  Future<IssueModel> createIssueWithImages(Map<String, dynamic> issueBody, List<ProcessedImageResult> images) async =>
+      createIssue(issueBody);
+
+  @override
+  Future<TerritoryModel> lookupTerritoryByCoordinates({required double latitude, required double longitude}) async =>
+      const TerritoryModel(territoryId: 1, territoryName: 'Colombo', regionType: 'DISTRICT');
 
   @override
   Future<IssueModel> updateIssue(int id, Map<String, dynamic> body) async => const IssueModel(

@@ -3,18 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:civicpulse_frontend/core/constants/app_strings.dart';
 import 'package:civicpulse_frontend/core/network/api_exception.dart';
+import 'package:civicpulse_frontend/core/services/registration_deep_link_service.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/auth_response_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/login_request_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/register_request_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/user_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/repositories/auth_repository.dart';
 import 'package:civicpulse_frontend/features/authentication/presentation/controllers/auth_controller.dart';
+import 'package:civicpulse_frontend/features/authentication/presentation/screens/login_screen.dart';
 import 'package:civicpulse_frontend/features/authentication/presentation/screens/register_screen.dart';
 import 'package:civicpulse_frontend/features/issues/data/models/territory_model.dart';
 import 'package:civicpulse_frontend/features/issues/data/repositories/issue_repository.dart';
+import 'package:civicpulse_frontend/features/splash/presentation/screens/splash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 class MockRegisterAuthRepo implements AuthRepository {
@@ -260,14 +264,22 @@ void main() {
   Widget createTestWidget({
     required AuthController authController,
     required IssueRepository issueRepository,
+    Future<String> Function(Map<String, String> fields, List<http.MultipartFile> files)?
+        onCreatePendingRegistration,
+    Future<bool> Function(Uri uri)? onOpenExternalUrl,
+    Stream<Uri>? deepLinkStream,
   }) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthController>.value(value: authController),
         Provider<IssueRepository>.value(value: issueRepository),
       ],
-      child: const MaterialApp(
-        home: RegisterScreen(),
+      child: MaterialApp(
+        home: RegisterScreen(
+          onCreatePendingRegistration: onCreatePendingRegistration,
+          onOpenExternalUrl: onOpenExternalUrl,
+          deepLinkStream: deepLinkStream,
+        ),
       ),
     );
   }
@@ -304,7 +316,7 @@ void main() {
       expect(find.text('Email address is required'), findsOneWidget);
     });
 
-    testWidgets('Complete 5-step registration flow with search territory and skip photo', (tester) async {
+    testWidgets('Complete 5-step registration flow with search territory, skip photo, and hosted password handoff', (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -312,10 +324,20 @@ void main() {
       final authRepo = MockRegisterAuthRepo();
       final issueRepo = MockIssueRepo();
       final authController = AuthController(authRepository: authRepo);
+      Map<String, String>? submittedFields;
+      Uri? launchedUri;
 
       await tester.pumpWidget(createTestWidget(
         authController: authController,
         issueRepository: issueRepo,
+        onCreatePendingRegistration: (fields, files) async {
+          submittedFields = fields;
+          return 'https://civicpulse.example.com/account/register-password?ticket=abc123';
+        },
+        onOpenExternalUrl: (uri) async {
+          launchedUri = uri;
+          return true;
+        },
       ));
       await tester.pumpAndSettle();
 
@@ -346,43 +368,44 @@ void main() {
 
       expect(find.text('Home location selected'), findsOneWidget);
 
-      // Tap Next to proceed to Step 3
+      // Tap Next to proceed to Step 3 (Profile Photo)
       await tester.tap(find.widgetWithText(ElevatedButton, 'Next'));
       await tester.pumpAndSettle();
 
-      // --- STEP 3: Password ---
-      expect(find.text('Create a password'), findsOneWidget);
-      expect(find.text('3 of 5'), findsOneWidget);
-
-      // Fill matching passwords
-      await tester.enterText(find.byType(TextFormField).first, 'Password123!');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Password123!');
-      await tester.pump();
-
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      // --- STEP 4: Profile Photo ---
+      // --- STEP 3: Profile Photo ---
       expect(find.text('Add a profile photo'), findsOneWidget);
-      expect(find.text('4 of 5'), findsOneWidget);
+      expect(find.text('3 of 5'), findsOneWidget);
       expect(find.text('Take Photo'), findsOneWidget);
       expect(find.text('Gallery'), findsOneWidget);
-      expect(find.text('Create Account'), findsOneWidget);
       expect(find.text('Skip for now'), findsOneWidget);
 
-      // Tap Skip for now to complete registration
+      // Tap Skip for now to proceed to Step 4 (Hosted Password Setup)
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
 
-      // Verify request sent to auth repo
-      expect(authRepo.lastRequest, isNotNull);
-      expect(authRepo.lastRequest!.fullName, 'Kasun Perera');
-      expect(authRepo.lastRequest!.email, 'kasun@example.com');
-      expect(authRepo.lastRequest!.registeredTerritoryId, 7);
-      expect(authRepo.lastRequest!.territoryId, 7);
-      expect(authRepo.lastRequest!.homeLatitude, isNotNull);
-      expect(authRepo.lastRequest!.homeLongitude, isNotNull);
-      expect(authRepo.lastRequest!.password, 'Password123!');
+      // --- STEP 4: Hosted Password Setup ---
+      expect(find.text('Create your password'), findsOneWidget);
+      expect(find.text('4 of 5'), findsOneWidget);
+      expect(find.text('Open Password Setup'), findsOneWidget);
+
+      await tester.tap(find.text('Open Password Setup'));
+      await tester.pumpAndSettle();
+
+      expect(submittedFields, isNotNull);
+      expect(submittedFields!['fullName'], 'Kasun Perera');
+      expect(submittedFields!['email'], 'kasun@example.com');
+      expect(submittedFields!['registeredTerritoryId'], '7');
+      expect(submittedFields!['territoryId'], '7');
+      expect(submittedFields!['homeLatitude'], isNotNull);
+      expect(submittedFields!['homeLongitude'], isNotNull);
+      expect(
+        launchedUri.toString(),
+        'https://civicpulse.example.com/account/register-password?ticket=abc123',
+      );
+      expect(find.text("I've Created My Password"), findsOneWidget);
+
+      await tester.tap(find.text("I've Created My Password"));
+      await tester.pumpAndSettle();
 
       // --- STEP 5: Registration Complete ---
       expect(find.text("You're all set! 🎉"), findsOneWidget);
@@ -390,49 +413,6 @@ void main() {
       expect(find.text('Kasun Perera'), findsOneWidget);
       expect(find.text('kasun@example.com'), findsOneWidget);
       expect(find.text('Galle'), findsOneWidget);
-    });
-
-    testWidgets('Step 3: Password mismatch validation prevents moving to Step 4', (tester) async {
-      tester.view.physicalSize = const Size(800, 1200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final authRepo = MockRegisterAuthRepo();
-      final issueRepo = MockIssueRepo();
-      final authController = AuthController(authRepository: authRepo);
-
-      await tester.pumpWidget(createTestWidget(
-        authController: authController,
-        issueRepository: issueRepo,
-      ));
-      await tester.pumpAndSettle();
-
-      // Fill Step 1
-      await tester.enterText(find.byType(TextFormField).first, 'Jane Doe');
-      await tester.enterText(find.byType(TextFormField).at(1), 'jane@example.com');
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      // Select territory in Step 2 via place search
-      await tester.enterText(find.widgetWithText(TextField, 'Search city, town, or address...'), 'Colombo');
-      await tester.pump(const Duration(milliseconds: 700));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(ListTile, 'Colombo'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, 'Colombo'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Next'));
-      await tester.pumpAndSettle();
-
-      // Step 3 Password
-      expect(find.text('Create a password'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField).first, 'Password123!');
-      await tester.enterText(find.byType(TextFormField).at(1), 'MismatchPass!');
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Passwords do not match'), findsOneWidget);
-      // Ensure still on Step 3
-      expect(find.text('3 of 5'), findsOneWidget);
     });
 
     testWidgets('Back button preserves data across steps', (tester) async {
@@ -469,18 +449,21 @@ void main() {
       expect(find.text('preserved@example.com'), findsOneWidget);
     });
 
-    testWidgets('Step 4: Registration failure displays error banner', (tester) async {
+    testWidgets('Step 4: Pending registration failure displays error banner', (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
-      final authRepo = MockRegisterAuthRepo()..shouldFail = true;
+      final authRepo = MockRegisterAuthRepo();
       final issueRepo = MockIssueRepo();
       final authController = AuthController(authRepository: authRepo);
 
       await tester.pumpWidget(createTestWidget(
         authController: authController,
         issueRepository: issueRepo,
+        onCreatePendingRegistration: (fields, files) async {
+          throw ApiException(statusCode: 409, message: 'Email is already registered');
+        },
       ));
       await tester.pumpAndSettle();
 
@@ -500,19 +483,157 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Next'));
       await tester.pumpAndSettle();
 
-      // Step 3
-      await tester.enterText(find.byType(TextFormField).first, 'Password123!');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Password123!');
-      await tester.tap(find.text('Next'));
+      // Step 3: Profile Photo -> Skip
+      await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
 
-      // Step 4
-      await tester.tap(find.text('Create Account'));
+      // Step 4: Hosted Password Setup
+      await tester.tap(find.text('Open Password Setup'));
       await tester.pumpAndSettle();
 
       // Stays on Step 4 and displays error
       expect(find.text('4 of 5'), findsOneWidget);
-      expect(find.text('Registration failed on server'), findsOneWidget);
+      expect(find.text('Email is already registered'), findsOneWidget);
+    });
+
+    testWidgets('Warm-start deep link automatically advances to Step 5 and ignores invalid/duplicate links', (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final authRepo = MockRegisterAuthRepo();
+      final issueRepo = MockIssueRepo();
+      final authController = AuthController(authRepository: authRepo);
+      final linkController = StreamController<Uri>.broadcast();
+      addTearDown(linkController.close);
+
+      await tester.pumpWidget(createTestWidget(
+        authController: authController,
+        issueRepository: issueRepo,
+        deepLinkStream: linkController.stream,
+        onCreatePendingRegistration: (fields, files) async =>
+            'https://civicpulse.example.com/account/register-password?ticket=warm123',
+        onOpenExternalUrl: (uri) async => true,
+      ));
+      await tester.pumpAndSettle();
+
+      // Step 1
+      await tester.enterText(find.byType(TextFormField).first, 'Nimal Silva');
+      await tester.enterText(find.byType(TextFormField).at(1), 'nimal@example.com');
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      // Step 2
+      await tester.enterText(find.widgetWithText(TextField, 'Search city, town, or address...'), 'Balapitiya');
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Balapitiya'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Next'));
+      await tester.pumpAndSettle();
+
+      // Step 3 -> Skip
+      await tester.tap(find.text('Skip for now'));
+      await tester.pumpAndSettle();
+
+      // Step 4 -> Open Password Setup
+      await tester.tap(find.text('Open Password Setup'));
+      await tester.pumpAndSettle();
+      expect(find.text('4 of 5'), findsOneWidget);
+
+      // Arbitrary/malformed deep links must NOT advance
+      linkController.add(Uri.parse('civicpulse://oauth2redirect'));
+      linkController.add(Uri.parse('https://evil.com/registration-complete'));
+      linkController.add(Uri.parse('civicpulse://registration-complete/extra'));
+      await tester.pumpAndSettle();
+      expect(find.text('4 of 5'), findsOneWidget);
+
+      // Exact deep link automatically advances to Step 5 without tapping manual button
+      linkController.add(Uri.parse('civicpulse://registration-complete'));
+      await tester.pumpAndSettle();
+
+      expect(find.text("You're all set! 🎉"), findsOneWidget);
+      expect(find.text('Nimal Silva'), findsOneWidget);
+      expect(find.text('nimal@example.com'), findsOneWidget);
+      expect(find.text('Galle'), findsOneWidget);
+
+      // Duplicate deep link is safely ignored
+      linkController.add(Uri.parse('civicpulse://registration-complete'));
+      await tester.pumpAndSettle();
+      expect(find.text("You're all set! 🎉"), findsOneWidget);
+    });
+
+    testWidgets('Cold-start deep link from SplashScreen opens Step 5 and navigates to LoginScreen', (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final authRepo = MockRegisterAuthRepo();
+      final issueRepo = MockIssueRepo();
+      final authController = AuthController(authRepository: authRepo);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthController>.value(value: authController),
+            Provider<IssueRepository>.value(value: issueRepo),
+          ],
+          child: MaterialApp(
+            home: SplashScreen(
+              getInitialDeepLink: () async => Uri.parse('civicpulse://registration-complete'),
+            ),
+          ),
+        ),
+      );
+
+      // Wait for SplashScreen 600ms delay + route transition
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+
+      expect(find.text("You're all set! 🎉"), findsOneWidget);
+      expect(find.text('Log in'), findsOneWidget);
+
+      await tester.tap(find.text('Log in'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+    });
+
+    test('RegistrationDeepLinkService.isRegistrationCompleteUri validates exact URI', () {
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(
+          Uri.parse('civicpulse://registration-complete'),
+        ),
+        isTrue,
+      );
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(
+          Uri.parse('civicpulse://registration-complete/'),
+        ),
+        isTrue,
+      );
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(
+          Uri.parse('civicpulse://oauth2redirect'),
+        ),
+        isFalse,
+      );
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(
+          Uri.parse('https://example.com/registration-complete'),
+        ),
+        isFalse,
+      );
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(
+          Uri.parse('civicpulse://registration-complete/extra'),
+        ),
+        isFalse,
+      );
+      expect(
+        RegistrationDeepLinkService.isRegistrationCompleteUri(null),
+        isFalse,
+      );
     });
   });
 }

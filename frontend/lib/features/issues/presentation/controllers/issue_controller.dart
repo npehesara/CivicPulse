@@ -19,8 +19,13 @@ class IssueController extends ChangeNotifier {
   List<TerritoryModel> _territories = [];
   List<StatusModel> _statuses = [];
 
+  static const int _pageSize = 15;
+
   bool _isLoading = false;
   bool _isRefreshing = false;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+  int _currentPage = 0;
   String? _errorMessage;
 
   FeedTab _selectedTab = FeedTab.all;
@@ -39,6 +44,8 @@ class IssueController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
   bool get isRefreshing => _isRefreshing;
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMore => _hasMore;
   String? get errorMessage => _errorMessage;
 
   FeedTab get selectedTab => _selectedTab;
@@ -107,12 +114,24 @@ class IssueController extends ChangeNotifier {
     loadFeed(currentUser: currentUser);
   }
 
+  void prependIssue(IssueModel issue) {
+    _issues = [issue, ..._issues.where((i) => i.issueId != issue.issueId)];
+    notifyListeners();
+  }
+
+  void removeIssue(int issueId) {
+    _issues = _issues.where((i) => i.issueId != issueId).toList();
+    notifyListeners();
+  }
+
   Future<void> loadFeed({UserModel? currentUser, bool isRefresh = false}) async {
     if (isRefresh) {
       _isRefreshing = true;
     } else {
       _isLoading = true;
     }
+    _currentPage = 0;
+    _hasMore = true;
     _errorMessage = null;
     notifyListeners();
 
@@ -131,9 +150,11 @@ class IssueController extends ChangeNotifier {
             latitude: lat,
             longitude: lon,
             radiusKm: 15.0,
-            size: 50,
+            page: 0,
+            size: _pageSize,
           );
           _issues = nearbyIssues;
+          _hasMore = nearbyIssues.length >= _pageSize;
           return;
         }
       }
@@ -144,10 +165,12 @@ class IssueController extends ChangeNotifier {
         territoryId: effectiveTerritoryId,
         severity: _selectedSeverity,
         keyword: _searchKeyword,
-        size: 50,
+        page: 0,
+        size: _pageSize,
       );
 
       _issues = fetchedIssues;
+      _hasMore = fetchedIssues.length >= _pageSize;
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (e) {
@@ -155,6 +178,60 @@ class IssueController extends ChangeNotifier {
     } finally {
       _isLoading = false;
       _isRefreshing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMore({UserModel? currentUser}) async {
+    if (_isLoading || _isRefreshing || _isLoadingMore || !_hasMore) return;
+
+    _isLoadingMore = true;
+    notifyListeners();
+
+    try {
+      final nextPage = _currentPage + 1;
+      int? effectiveTerritoryId = _selectedTerritoryId;
+
+      if (_selectedTab == FeedTab.territory && currentUser?.registeredTerritoryId != null) {
+        effectiveTerritoryId = currentUser!.registeredTerritoryId;
+      }
+
+      List<IssueModel> moreIssues;
+      if (_selectedTab == FeedTab.nearby) {
+        final lat = _nearbyLatitude ?? currentUser?.homeLatitude;
+        final lon = _nearbyLongitude ?? currentUser?.homeLongitude;
+        if (lat != null && lon != null) {
+          moreIssues = await issueRepository.getNearbyIssues(
+            latitude: lat,
+            longitude: lon,
+            radiusKm: 15.0,
+            page: nextPage,
+            size: _pageSize,
+          );
+        } else {
+          moreIssues = [];
+        }
+      } else {
+        moreIssues = await issueRepository.getIssues(
+          categoryId: _selectedCategoryId,
+          statusId: _selectedStatusId,
+          territoryId: effectiveTerritoryId,
+          severity: _selectedSeverity,
+          keyword: _searchKeyword,
+          page: nextPage,
+          size: _pageSize,
+        );
+      }
+
+      final existingIds = _issues.map((i) => i.issueId).toSet();
+      final uniqueNew = moreIssues.where((i) => !existingIds.contains(i.issueId)).toList();
+      _issues = [..._issues, ...uniqueNew];
+      _currentPage = nextPage;
+      _hasMore = moreIssues.length >= _pageSize;
+    } catch (_) {
+      // Keep existing feed items on pagination failure
+    } finally {
+      _isLoadingMore = false;
       notifyListeners();
     }
   }

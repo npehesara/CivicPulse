@@ -18,9 +18,11 @@ class IssueImageModel {
   });
 
   factory IssueImageModel.fromJson(Map<String, dynamic> json) {
+    final rawId = json['imageId'] ?? json['id'];
+    final rawUrl = json['imageUrl'] ?? json['url'];
     return IssueImageModel(
-      imageId: json['imageId'] is int ? json['imageId'] : int.tryParse('${json['imageId']}') ?? 0,
-      imageUrl: json['imageUrl']?.toString() ?? '',
+      imageId: rawId is int ? rawId : int.tryParse('$rawId') ?? 0,
+      imageUrl: rawUrl?.toString().trim() ?? '',
       originalFilename: json['originalFilename']?.toString(),
       aiSafetyScore: (json['aiSafetyScore'] is num) ? (json['aiSafetyScore'] as num).toDouble() : null,
       aiRelevanceScore: (json['aiRelevanceScore'] is num) ? (json['aiRelevanceScore'] as num).toDouble() : null,

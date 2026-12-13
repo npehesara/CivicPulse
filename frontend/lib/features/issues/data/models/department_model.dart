@@ -22,8 +22,8 @@ class DepartmentModel {
       departmentId: json['departmentId'] is int ? json['departmentId'] : int.tryParse('${json['departmentId']}') ?? 0,
       departmentName: json['departmentName']?.toString() ?? '',
       description: json['description']?.toString(),
-      contactEmail: json['contactEmail']?.toString(),
-      contactPhone: json['contactPhone']?.toString(),
+      contactEmail: (json['email'] ?? json['contactEmail'])?.toString(),
+      contactPhone: (json['contactNumber'] ?? json['contactPhone'])?.toString(),
       territoryId: json['territoryId'] is int ? json['territoryId'] : int.tryParse('${json['territoryId']}'),
       territoryName: json['territoryName']?.toString(),
     );

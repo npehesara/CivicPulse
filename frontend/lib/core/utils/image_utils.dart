@@ -24,17 +24,32 @@ class ImageUtils {
   /// Target max size is 3 MB, safely below the 5 MB backend profile image limit.
   static const int maxProfileSizeBytes = 3 * 1024 * 1024;
 
-  /// Processes a selected image from Camera or Gallery:
-  /// 1. Reads raw bytes and validates non-emptiness.
-  /// 2. Validates supported formats (JPG/JPEG, PNG, WEBP) via magic bytes and extensions.
-  /// 3. If file size is within [maxProfileSizeBytes], returns original bytes with correct MIME type.
-  /// 4. If file size exceeds the 3 MB limit:
-  ///    - Decodes and corrects EXIF orientation.
-  ///    - Resizes to standard profile photo dimensions (max 1600px).
-  ///    - Encodes as JPEG with high visual quality (quality: 85).
-  ///    - Progressively reduces dimensions and/or JPEG quality until safely below [maxProfileSizeBytes].
-  /// 5. Throws a friendly exception only if decoding or compression fails.
-  static Future<ProcessedImageResult> processProfileImage(XFile file) async {
+  /// Target max size is 5 MB, safely below the 10 MB backend issue image limit.
+  static const int maxIssueSizeBytes = 5 * 1024 * 1024;
+
+  /// Processes a selected profile image from Camera or Gallery.
+  static Future<ProcessedImageResult> processProfileImage(XFile file) {
+    return _processImage(
+      file,
+      maxSizeBytes: maxProfileSizeBytes,
+      defaultBaseName: 'profile_photo',
+    );
+  }
+
+  /// Processes a selected issue evidence image from Camera or Gallery.
+  static Future<ProcessedImageResult> processIssueImage(XFile file) {
+    return _processImage(
+      file,
+      maxSizeBytes: maxIssueSizeBytes,
+      defaultBaseName: 'issue_evidence',
+    );
+  }
+
+  static Future<ProcessedImageResult> _processImage(
+    XFile file, {
+    required int maxSizeBytes,
+    required String defaultBaseName,
+  }) async {
     final rawBytes = await file.readAsBytes();
     if (rawBytes.isEmpty) {
       throw Exception('Selected image is empty. Please select a valid photo.');
@@ -49,7 +64,7 @@ class ImageUtils {
         if (file.path.isNotEmpty) rawName = file.path;
       } catch (_) {}
     }
-    if (rawName.isEmpty) rawName = 'profile_photo.jpg';
+    if (rawName.isEmpty) rawName = '$defaultBaseName.jpg';
 
     rawName = rawName.replaceAll(r'\', '/').split('/').last;
     final dotIndex = rawName.lastIndexOf('.');
@@ -57,7 +72,7 @@ class ImageUtils {
         ? rawName.substring(dotIndex + 1).toLowerCase()
         : 'jpg';
     String baseName = dotIndex != -1 ? rawName.substring(0, dotIndex) : rawName;
-    if (baseName.isEmpty) baseName = 'profile_photo';
+    if (baseName.isEmpty) baseName = defaultBaseName;
 
     // Verify format by magic bytes if present
     if (rawBytes.length >= 4 &&
@@ -87,8 +102,8 @@ class ImageUtils {
         break;
     }
 
-    // If already safely below 3 MB, preserve original bytes and format
-    if (rawBytes.length <= maxProfileSizeBytes) {
+    // If already safely below maxSizeBytes, preserve original bytes and format
+    if (rawBytes.length <= maxSizeBytes) {
       final safeFilename = '$baseName.$ext';
       return ProcessedImageResult(
         bytes: rawBytes,
@@ -126,7 +141,7 @@ class ImageUtils {
         final encoded = img.encodeJpg(resized, quality: quality);
         compressedBytes = Uint8List.fromList(encoded);
 
-        if (compressedBytes.length <= maxProfileSizeBytes) {
+        if (compressedBytes.length <= maxSizeBytes) {
           break;
         }
 
@@ -134,8 +149,8 @@ class ImageUtils {
         quality = math.max(55, quality - 10);
       }
 
-      if (compressedBytes.length > maxProfileSizeBytes) {
-        throw Exception('Photo is too large and could not be compressed below 3 MB. Please select a smaller photo.');
+      if (compressedBytes.length > maxSizeBytes) {
+        throw Exception('Photo is too large and could not be compressed within the upload limit. Please select a smaller photo.');
       }
 
       return ProcessedImageResult(

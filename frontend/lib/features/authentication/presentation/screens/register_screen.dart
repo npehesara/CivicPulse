@@ -5,12 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/constants/api_constants.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../../core/services/registration_deep_link_service.dart';
 import '../../../../core/utils/image_utils.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/custom_button.dart';
@@ -21,18 +27,35 @@ import '../../../issues/data/models/territory_model.dart';
 import '../../../issues/data/repositories/issue_repository.dart';
 import '../../../issues/data/services/nominatim_service.dart';
 import '../controllers/auth_controller.dart';
-import '../widgets/password_field.dart';
+import 'login_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  final int initialStep;
+  final Future<String> Function(
+    Map<String, String> fields,
+    List<http.MultipartFile> files,
+  )? onCreatePendingRegistration;
+  final Future<bool> Function(Uri uri)? onOpenExternalUrl;
+  final Stream<Uri>? deepLinkStream;
+
+  const RegisterScreen({
+    super.key,
+    this.initialStep = 0,
+    this.onCreatePendingRegistration,
+    this.onOpenExternalUrl,
+    this.deepLinkStream,
+  });
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final PageController _pageController = PageController();
-  int _currentStep = 0; // 0 = Step 1, 1 = Step 2, 2 = Step 3, 3 = Step 4, 4 = Step 5
+  late final PageController _pageController;
+  late int _currentStep; // 0 = Step 1, 1 = Step 2, 2 = Step 3, 3 = Step 4, 4 = Step 5
+  final RegistrationDeepLinkService _deepLinkService = RegistrationDeepLinkService();
+  StreamSubscription<Uri>? _deepLinkSub;
+  bool _hasCompletedRegistration = false;
 
   // Step 1: Personal Details
   final _formKeyStep1 = GlobalKey<FormState>();
@@ -60,33 +83,58 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _hasSearchError = false;
   Offset? _mapTapDownPosition;
 
-  // Step 3: Password
-  final _formKeyStep3 = GlobalKey<FormState>();
-  final _passwordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-
-  // Step 4: Profile Photo
+  // Step 3: Profile Photo (Optional)
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
   String? _selectedImageFilename;
   final ImagePicker _imagePicker = ImagePicker();
 
+  // Step 4: Server-Hosted Password Setup
+  bool _isLaunchingPasswordPage = false;
+  String? _pendingLaunchUrl;
+  String? _hostedPasswordError;
+
   @override
   void initState() {
     super.initState();
-    _loadTerritories();
+    _currentStep = widget.initialStep.clamp(0, 4);
+    _hasCompletedRegistration = _currentStep == 4;
+    _pageController = PageController(initialPage: _currentStep);
+    if (_currentStep < 4) {
+      _loadTerritories();
+      _listenForRegistrationDeepLink();
+    } else {
+      _isLoadingTerritories = false;
+    }
+  }
+
+  void _listenForRegistrationDeepLink() {
+    final stream = widget.deepLinkStream ?? _deepLinkService.uriLinkStream;
+    _deepLinkSub = stream.listen(
+      _handleIncomingDeepLink,
+      onError: (_) {},
+    );
+  }
+
+  void _handleIncomingDeepLink(Uri uri) {
+    if (!RegistrationDeepLinkService.isRegistrationCompleteUri(uri)) return;
+    if (!mounted || _hasCompletedRegistration || _currentStep >= 4) return;
+    setState(() {
+      _hasCompletedRegistration = true;
+      _hostedPasswordError = null;
+    });
+    _goToPage(4);
   }
 
   @override
   void dispose() {
+    _deepLinkSub?.cancel();
     _debounceTimer?.cancel();
     _pageController.dispose();
     _fullNameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _searchController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -391,15 +439,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  // --- Step 3 Navigation ---
-  void _handleStep3Next() {
+  // --- Step 3 Profile Photo Navigation ---
+  void _handleStep3PhotoNext() {
     context.read<AuthController>().clearError();
-    if (_formKeyStep3.currentState?.validate() ?? false) {
-      _goToPage(3);
-    }
+    setState(() => _hostedPasswordError = null);
+    _goToPage(3);
   }
 
-  // --- Step 4 Profile Photo Handling ---
+  // --- Step 3 Profile Photo Handling ---
   Future<void> _pickImage(ImageSource source) async {
     try {
       final image = await _imagePicker.pickImage(
@@ -437,10 +484,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
   }
 
-  // --- Final Submission ---
-  Future<void> _handleSubmit() async {
-    final authController = context.read<AuthController>();
-    authController.clearError();
+  // --- Step 4: Hosted Password Setup Launch ---
+  Future<void> _launchHostedRegistrationPasswordPage() async {
+    if (_isLaunchingPasswordPage) return;
 
     _selectedTerritory ??= findDistrictForCoordinates(_selectedLocation, _territories);
 
@@ -449,23 +495,100 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    final success = await authController.register(
-      fullName: _fullNameController.text.trim(),
-      email: _emailController.text.trim(),
-      password: _passwordController.text,
-      phoneNumber: _phoneController.text.trim().isNotEmpty ? _phoneController.text.trim() : null,
-      registeredTerritoryId: _selectedTerritory?.territoryId,
-      territoryId: _selectedTerritory?.territoryId,
-      homeLatitude: _selectedLocation.latitude,
-      homeLongitude: _selectedLocation.longitude,
-      profileImagePath: _selectedImage?.path,
-      profileImageBytes: _selectedImageBytes,
-      profileImageFilename: _selectedImageFilename ?? _selectedImage?.name,
-    );
+    final apiClient = widget.onCreatePendingRegistration == null ? context.read<ApiClient>() : null;
 
-    if (success && mounted) {
-      _goToPage(4); // Move to Step 5 (Completion)
+    setState(() {
+      _isLaunchingPasswordPage = true;
+      _hostedPasswordError = null;
+    });
+
+    try {
+      final fields = <String, String>{
+        'fullName': _fullNameController.text.trim(),
+        'email': _emailController.text.trim(),
+        'homeLatitude': _selectedLocation.latitude.toString(),
+        'homeLongitude': _selectedLocation.longitude.toString(),
+      };
+      final phone = _phoneController.text.trim();
+      if (phone.isNotEmpty) {
+        fields['phoneNumber'] = phone;
+      }
+      if (_selectedTerritory != null) {
+        fields['registeredTerritoryId'] = _selectedTerritory!.territoryId.toString();
+        fields['territoryId'] = _selectedTerritory!.territoryId.toString();
+      }
+
+      final files = <http.MultipartFile>[];
+      if (_selectedImageBytes != null) {
+        files.add(
+          http.MultipartFile.fromBytes(
+            'profileImage',
+            _selectedImageBytes!,
+            filename: _selectedImageFilename ?? _selectedImage?.name ?? 'profile.jpg',
+          ),
+        );
+      } else if (!kIsWeb && _selectedImage != null) {
+        files.add(
+          await http.MultipartFile.fromPath(
+            'profileImage',
+            _selectedImage!.path,
+            filename: _selectedImageFilename ?? _selectedImage!.name,
+          ),
+        );
+      }
+
+      String launchUrlString;
+      if (widget.onCreatePendingRegistration != null) {
+        launchUrlString = await widget.onCreatePendingRegistration!(fields, files);
+      } else {
+        final res = await apiClient!.postMultipart(
+          ApiConstants.registerPendingEndpoint,
+          fields: fields,
+          files: files,
+          requiresAuth: false,
+        );
+        if (res is! Map || res['launchUrl'] == null || res['launchUrl'].toString().trim().isEmpty) {
+          throw Exception('Invalid registration launch response');
+        }
+        launchUrlString = res['launchUrl'].toString().trim();
+      }
+
+      final uri = Uri.parse(launchUrlString);
+      final opened = widget.onOpenExternalUrl != null
+          ? await widget.onOpenExternalUrl!(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
+
+      if (!opened) {
+        throw Exception('Could not open browser for password setup');
+      }
+
+      if (mounted) {
+        setState(() {
+          _pendingLaunchUrl = launchUrlString;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _hostedPasswordError = e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _hostedPasswordError = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLaunchingPasswordPage = false);
+      }
     }
+  }
+
+  void _completeHostedPasswordStep() {
+    if (_hasCompletedRegistration || _currentStep >= 4) return;
+    setState(() {
+      _hasCompletedRegistration = true;
+      _hostedPasswordError = null;
+    });
+    _goToPage(4);
   }
 
   @override
@@ -516,8 +639,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 children: [
                   _buildStep1PersonalDetails(authController),
                   _buildStep2LocationSelection(authController),
-                  _buildStep3Password(authController),
-                  _buildStep4ProfilePhoto(authController),
+                  _buildStep3ProfilePhoto(authController),
+                  _buildStep4HostedPassword(authController),
                   _buildStep5RegistrationComplete(),
                 ],
               );
@@ -1182,65 +1305,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   // ==========================================
-  // STEP 3: PASSWORD
+  // STEP 3: PROFILE PHOTO (OPTIONAL)
   // ==========================================
-  Widget _buildStep3Password(AuthController authController) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Form(
-            key: _formKeyStep3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildStepHeader(
-                  title: 'Create a password',
-                  subtitle: 'Create a strong password with at least 8 characters, letters, and numbers.',
-                ),
-                const SizedBox(height: 20),
-                ErrorBanner(
-                  message: authController.errorMessage,
-                  onDismiss: authController.clearError,
-                ),
-                PasswordField(
-                  controller: _passwordController,
-                  label: AppStrings.passwordLabel,
-                  hint: AppStrings.passwordHint,
-                  textInputAction: TextInputAction.next,
-                  validator: Validators.validatePassword,
-                  errorText: authController.validationErrors?['password'],
-                ),
-                const SizedBox(height: 16),
-                PasswordField(
-                  controller: _confirmPasswordController,
-                  label: AppStrings.confirmPasswordLabel,
-                  hint: AppStrings.confirmPasswordHint,
-                  textInputAction: TextInputAction.done,
-                  validator: (value) => Validators.validateConfirmPassword(
-                    _passwordController.text,
-                    value,
-                  ),
-                  onFieldSubmitted: (_) => _handleStep3Next(),
-                ),
-                const SizedBox(height: 28),
-                CustomButton(
-                  text: 'Next',
-                  onPressed: _handleStep3Next,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ==========================================
-  // STEP 4: PROFILE PHOTO (OPTIONAL)
-  // ==========================================
-  Widget _buildStep4ProfilePhoto(AuthController authController) {
+  Widget _buildStep3ProfilePhoto(AuthController authController) {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
@@ -1354,10 +1421,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 32),
 
-              // Submit / Create Account Button
+              // Next Button
               CustomButton(
-                text: 'Create Account',
-                onPressed: _handleSubmit,
+                text: 'Next',
+                onPressed: _handleStep3PhotoNext,
                 isLoading: authController.isLoading,
               ),
 
@@ -1367,7 +1434,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               if (_selectedImage == null)
                 Center(
                   child: TextButton(
-                    onPressed: authController.isLoading ? null : _handleSubmit,
+                    onPressed: authController.isLoading ? null : _handleStep3PhotoNext,
                     child: const Text(
                       'Skip for now',
                       style: TextStyle(
@@ -1378,6 +1445,108 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // STEP 4: SERVER-HOSTED PASSWORD SETUP
+  // ==========================================
+  Widget _buildStep4HostedPassword(AuthController authController) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildStepHeader(
+                title: 'Create your password',
+                subtitle: 'For your security, your CivicPulse password is set on our secure CivicPulse web page.',
+              ),
+              const SizedBox(height: 20),
+              ErrorBanner(
+                message: _hostedPasswordError,
+                onDismiss: () => setState(() => _hostedPasswordError = null),
+              ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: [
+                    _buildSummaryRow(Icons.person_outline, 'Name', _fullNameController.text.trim()),
+                    const Divider(height: 16, color: AppColors.divider),
+                    _buildSummaryRow(Icons.email_outlined, 'Email', _emailController.text.trim()),
+                    const Divider(height: 16, color: AppColors.divider),
+                    _buildSummaryRow(
+                      Icons.location_on_outlined,
+                      'Territory',
+                      _selectedTerritory?.territoryName ?? 'Selected Territory',
+                    ),
+                    const Divider(height: 16, color: AppColors.divider),
+                    _buildSummaryRow(
+                      Icons.photo_camera_outlined,
+                      'Photo',
+                      _selectedImage != null ? 'Selected' : 'Skipped',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Icon(Icons.verified_user_outlined, color: AppColors.primary, size: 20),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Tap below to open the secure CivicPulse password page in your browser. Once you create your password, return here to sign in.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 28),
+              CustomButton(
+                text: _pendingLaunchUrl != null ? 'Reopen Password Setup' : 'Open Password Setup',
+                icon: Icons.open_in_new_rounded,
+                onPressed: _launchHostedRegistrationPasswordPage,
+                isLoading: _isLaunchingPasswordPage,
+              ),
+              if (_pendingLaunchUrl != null) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text("I've Created My Password"),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: const BorderSide(color: AppColors.primary),
+                    foregroundColor: AppColors.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _completeHostedPasswordStep,
+                ),
+              ],
             ],
           ),
         ),
@@ -1437,36 +1606,45 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 28),
 
-              // Summary Card
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
+              // Summary Card (shown when in-memory registration details are available)
+              if (_fullNameController.text.isNotEmpty || _emailController.text.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceVariant,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildSummaryRow(Icons.person_outline, 'Name', _fullNameController.text),
+                      const Divider(height: 16, color: AppColors.divider),
+                      _buildSummaryRow(Icons.email_outlined, 'Email', _emailController.text),
+                      const Divider(height: 16, color: AppColors.divider),
+                      _buildSummaryRow(
+                        Icons.location_on_outlined,
+                        'Territory',
+                        _selectedTerritory?.territoryName ?? 'Selected Territory',
+                      ),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  children: [
-                    _buildSummaryRow(Icons.person_outline, 'Name', _fullNameController.text),
-                    const Divider(height: 16, color: AppColors.divider),
-                    _buildSummaryRow(Icons.email_outlined, 'Email', _emailController.text),
-                    const Divider(height: 16, color: AppColors.divider),
-                    _buildSummaryRow(
-                      Icons.location_on_outlined,
-                      'Territory',
-                      _selectedTerritory?.territoryName ?? 'Selected Territory',
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 36),
+                const SizedBox(height: 36),
+              ] else
+                const SizedBox(height: 16),
 
               CustomButton(
                 text: 'Log in',
                 icon: Icons.login_rounded,
                 onPressed: () {
-                  Navigator.of(context).pop();
+                  final navigator = Navigator.of(context);
+                  if (navigator.canPop()) {
+                    navigator.pop();
+                  } else {
+                    navigator.pushReplacement(
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    );
+                  }
                 },
               ),
             ],

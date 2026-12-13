@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -18,6 +20,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
+  Timer? _pollTimer;
 
   @override
   void initState() {
@@ -25,10 +28,16 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<MessageController>().loadMessages(widget.conversation.conversationId);
     });
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (mounted) {
+        context.read<MessageController>().loadMessages(widget.conversation.conversationId);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -85,10 +94,21 @@ class _ChatScreenState extends State<ChatScreen> {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: AppColors.primaryLight,
-                child: Text(
-                  title.isNotEmpty ? title[0].toUpperCase() : 'C',
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 14),
-                ),
+                backgroundImage: (otherUser?.profileImage != null &&
+                        otherUser!.profileImage!.trim().isNotEmpty)
+                    ? NetworkImage(otherUser.profileImage!)
+                    : null,
+                onBackgroundImageError: (otherUser?.profileImage != null &&
+                        otherUser!.profileImage!.trim().isNotEmpty)
+                    ? (_, _) {}
+                    : null,
+                child: (otherUser?.profileImage == null ||
+                        otherUser!.profileImage!.trim().isEmpty)
+                    ? Text(
+                        title.isNotEmpty ? title[0].toUpperCase() : 'C',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 14),
+                      )
+                    : null,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -172,12 +192,25 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
-                                    DateFormatter.timeAgo(msg.sentAt),
-                                    style: TextStyle(
-                                      color: isMine ? Colors.white70 : AppColors.textMuted,
-                                      fontSize: 10,
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        DateFormatter.timeAgo(msg.sentAt),
+                                        style: TextStyle(
+                                          color: isMine ? Colors.white70 : AppColors.textMuted,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                      if (isMine) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          msg.isRead ? Icons.done_all : Icons.done,
+                                          size: 13,
+                                          color: msg.isRead ? const Color(0xFFBAE6FD) : Colors.white70,
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ],
                               ),

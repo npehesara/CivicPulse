@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/utils/image_utils.dart';
 import '../models/category_model.dart';
 import '../models/comment_model.dart';
 import '../models/department_model.dart';
@@ -50,11 +54,34 @@ class IssueApiService {
 
     if (response is Map<String, dynamic> && response.containsKey('content')) {
       final List content = response['content'] as List;
-      return content.map((json) => IssueModel.fromJson(json as Map<String, dynamic>)).toList();
+      return _parseAndHydrateIssueList(content);
     } else if (response is List) {
-      return response.map((json) => IssueModel.fromJson(json as Map<String, dynamic>)).toList();
+      return _parseAndHydrateIssueList(response);
     }
     return [];
+  }
+
+  Future<List<IssueModel>> _parseAndHydrateIssueList(List rawItems) async {
+    final rawMaps = rawItems
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return Future.wait(
+      rawMaps.map((json) async {
+        final issue = IssueModel.fromJson(json);
+        // Only hydrate via separate endpoint if the backend omitted the 'images' field altogether
+        if (json['images'] == null && issue.issueId > 0) {
+          try {
+            final images = await getIssueImages(issue.issueId);
+            return issue.copyWith(images: images);
+          } catch (_) {
+            return issue;
+          }
+        }
+        return issue;
+      }),
+    );
   }
 
   Future<List<IssueModel>> getNearbyIssues({
@@ -79,9 +106,9 @@ class IssueApiService {
 
     if (response is Map<String, dynamic> && response.containsKey('content')) {
       final List content = response['content'] as List;
-      return content.map((json) => IssueModel.fromJson(json as Map<String, dynamic>)).toList();
+      return _parseAndHydrateIssueList(content);
     } else if (response is List) {
-      return response.map((json) => IssueModel.fromJson(json as Map<String, dynamic>)).toList();
+      return _parseAndHydrateIssueList(response);
     }
     return [];
   }
@@ -102,6 +129,33 @@ class IssueApiService {
 
   Future<IssueModel> createIssue(Map<String, dynamic> body) async {
     final response = await apiClient.post(ApiConstants.issuesEndpoint, body: body);
+    return IssueModel.fromJson(response as Map<String, dynamic>);
+  }
+
+  Future<IssueModel> createIssueWithImages(
+    Map<String, dynamic> issueBody,
+    List<ProcessedImageResult> images,
+  ) async {
+    final files = <http.MultipartFile>[
+      http.MultipartFile.fromBytes(
+        'issue',
+        utf8.encode(jsonEncode(issueBody)),
+        filename: 'issue.json',
+        contentType: MediaType('application', 'json'),
+      ),
+      for (final image in images)
+        http.MultipartFile.fromBytes(
+          'images',
+          image.bytes,
+          filename: image.filename,
+          contentType: MediaType.parse(image.mimeType),
+        ),
+    ];
+
+    final response = await apiClient.postMultipart(
+      ApiConstants.issuesWithImagesEndpoint,
+      files: files,
+    );
     return IssueModel.fromJson(response as Map<String, dynamic>);
   }
 
@@ -131,6 +185,21 @@ class IssueApiService {
       return response.map((e) => TerritoryModel.fromJson(e as Map<String, dynamic>)).toList();
     }
     return [];
+  }
+
+  Future<TerritoryModel> lookupTerritoryByCoordinates({
+    required double latitude,
+    required double longitude,
+  }) async {
+    final response = await apiClient.get(
+      ApiConstants.territoryLookupEndpoint,
+      queryParameters: {
+        'latitude': latitude,
+        'longitude': longitude,
+      },
+      requiresAuth: false,
+    );
+    return TerritoryModel.fromJson(response as Map<String, dynamic>);
   }
 
   Future<List<DepartmentModel>> getDepartments({int? territoryId}) async {

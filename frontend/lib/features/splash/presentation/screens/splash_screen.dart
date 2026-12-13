@@ -2,19 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/backend_warmup_service.dart';
+import '../../../../core/services/registration_deep_link_service.dart';
 import '../../../../core/widgets/civic_logo.dart';
 import '../../../authentication/presentation/controllers/auth_controller.dart';
 import '../../../authentication/presentation/screens/login_screen.dart';
+import '../../../authentication/presentation/screens/register_screen.dart';
 import '../../../home/presentation/screens/home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  final Future<Uri?> Function()? getInitialDeepLink;
+
+  const SplashScreen({super.key, this.getInitialDeepLink});
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  static bool _handledInitialRegistrationLink = false;
   @override
   void initState() {
     super.initState();
@@ -37,9 +42,26 @@ class _SplashScreenState extends State<SplashScreen> {
         MaterialPageRoute(builder: (_) => const HomeScreen()),
       );
     } else {
-      Navigator.of(context).pushReplacement(
+      final initialUri = widget.getInitialDeepLink != null
+          ? await widget.getInitialDeepLink!()
+          : await RegistrationDeepLinkService().getInitialLink();
+
+      if (!mounted) return;
+
+      final navigator = Navigator.of(context);
+      navigator.pushReplacement(
         MaterialPageRoute(builder: (_) => const LoginScreen()),
       );
+
+      if (!_handledInitialRegistrationLink &&
+          RegistrationDeepLinkService.isRegistrationCompleteUri(initialUri)) {
+        _handledInitialRegistrationLink = true;
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => const RegisterScreen(initialStep: 4),
+          ),
+        );
+      }
     }
   }
 

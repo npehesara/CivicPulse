@@ -65,6 +65,7 @@ class _IssueDetailScreenState extends State<IssueDetailScreen> {
               Navigator.of(ctx).pop();
               final success = await _controller.deleteIssue();
               if (success && mounted) {
+                context.read<IssueController>().removeIssue(widget.issueId);
                 context.read<IssueController>().loadFeed(isRefresh: true);
                 Navigator.of(context).pop();
                 ScaffoldMessenger.of(context).showSnackBar(

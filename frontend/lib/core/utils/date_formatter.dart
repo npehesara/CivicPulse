@@ -34,4 +34,14 @@ class DateFormatter {
       return dateStr;
     }
   }
+
+  static String formatDate(String? dateStr) {
+    if (dateStr == null || dateStr.isEmpty) return '';
+    try {
+      final dateTime = DateTime.parse(dateStr);
+      return DateFormat('MMM d, yyyy').format(dateTime);
+    } catch (_) {
+      return dateStr;
+    }
+  }
 }

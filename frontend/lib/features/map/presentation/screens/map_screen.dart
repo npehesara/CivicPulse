@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../issues/data/models/issue_model.dart';
 import '../../../issues/data/repositories/issue_repository.dart';
+import '../../../issues/presentation/controllers/issue_controller.dart';
 import '../../../issues/presentation/screens/issue_detail_screen.dart';
 import '../../../issues/presentation/widgets/severity_badge.dart';
 import '../../../issues/presentation/widgets/status_badge.dart';
@@ -23,6 +24,8 @@ class _MapScreenState extends State<MapScreen> {
   bool _isLoading = true;
   IssueModel? _selectedIssue;
   LatLng _center = const LatLng(6.9271, 79.8612); // Default CivicPulse fallback coordinates
+  int _lastKnownFeedCount = -1;
+  IssueController? _issueController;
 
   @override
   void initState() {
@@ -30,9 +33,44 @@ class _MapScreenState extends State<MapScreen> {
     _initMap();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = context.read<IssueController>();
+    if (_issueController != controller) {
+      _issueController?.removeListener(_onFeedChanged);
+      _issueController = controller;
+      _lastKnownFeedCount = controller.issues.length;
+      _issueController?.addListener(_onFeedChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _issueController?.removeListener(_onFeedChanged);
+    super.dispose();
+  }
+
+  void _onFeedChanged() {
+    final count = _issueController?.issues.length ?? 0;
+    if (count != _lastKnownFeedCount) {
+      _lastKnownFeedCount = count;
+      _loadAuthorizedIssues();
+    }
+  }
+
   Future<void> _initMap() async {
     await _detectInitialLocation();
-    await _loadPublicIssues();
+    await _loadAuthorizedIssues();
+  }
+
+  bool _hasValidCoordinates(IssueModel issue) {
+    final lat = issue.latitude;
+    final lon = issue.longitude;
+    if (lat == null || lon == null) return false;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
+    if (lat == 0 && lon == 0) return false;
+    return true;
   }
 
   Future<void> _detectInitialLocation() async {
@@ -42,6 +80,7 @@ class _MapScreenState extends State<MapScreen> {
         final position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
         );
+        if (!mounted) return;
         setState(() {
           _center = LatLng(position.latitude, position.longitude);
         });
@@ -50,12 +89,13 @@ class _MapScreenState extends State<MapScreen> {
     } catch (_) {}
   }
 
-  Future<void> _loadPublicIssues() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadAuthorizedIssues() async {
+    if (mounted) setState(() => _isLoading = true);
     try {
       final repo = context.read<IssueRepository>();
-      final allIssues = await repo.getIssues(visibility: 'PUBLIC', size: 100);
-      final mapped = allIssues.where((i) => i.latitude != null && i.longitude != null).toList();
+      // Backend enforces visibility: returns PUBLIC issues + current user's own PRIVATE issues
+      final allIssues = await repo.getIssues(size: 150);
+      final mapped = allIssues.where(_hasValidCoordinates).toList();
 
       if (mounted) {
         setState(() {
@@ -91,18 +131,32 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Color _getMarkerColor(String severity) {
-    switch (severity.toUpperCase()) {
-      case 'CRITICAL':
-        return const Color(0xFFBE123C);
-      case 'HIGH':
-        return const Color(0xFFDC2626);
-      case 'MEDIUM':
-        return const Color(0xFFD97706);
-      case 'LOW':
-      default:
-        return AppColors.primary;
+  Color _getStatusMarkerColor(String? statusName) {
+    final normalized = (statusName ?? '').trim().toUpperCase();
+    if (normalized.contains('RESOLV') || normalized.contains('DONE') || normalized.contains('COMPLET') || normalized.contains('CLOSED')) {
+      return const Color(0xFF16A34A); // Green
     }
+    if (normalized.contains('SOLV') || normalized.contains('PROGRESS') || normalized.contains('ASSIGN') || normalized.contains('IDENTIFY') || normalized.contains('REVIEW')) {
+      return const Color(0xFF2563EB); // Blue
+    }
+    if (normalized.contains('REJECT')) {
+      return const Color(0xFFDC2626); // Red
+    }
+    return const Color(0xFFD97706); // Amber/Pending/Reported
+  }
+
+  IconData _getStatusMarkerIcon(String? statusName) {
+    final normalized = (statusName ?? '').trim().toUpperCase();
+    if (normalized.contains('RESOLV') || normalized.contains('DONE') || normalized.contains('COMPLET') || normalized.contains('CLOSED')) {
+      return Icons.check_circle;
+    }
+    if (normalized.contains('SOLV') || normalized.contains('PROGRESS') || normalized.contains('ASSIGN') || normalized.contains('IDENTIFY') || normalized.contains('REVIEW')) {
+      return Icons.engineering;
+    }
+    if (normalized.contains('REJECT')) {
+      return Icons.cancel;
+    }
+    return Icons.schedule;
   }
 
   @override
@@ -120,7 +174,7 @@ class _MapScreenState extends State<MapScreen> {
           IconButton(
             icon: const Icon(Icons.refresh, color: AppColors.textPrimary),
             tooltip: 'Refresh Map',
-            onPressed: _loadPublicIssues,
+            onPressed: _loadAuthorizedIssues,
           ),
           const SizedBox(width: 8),
         ],
@@ -146,7 +200,8 @@ class _MapScreenState extends State<MapScreen> {
               ),
               MarkerLayer(
                 markers: _geoIssues.map((issue) {
-                  final color = _getMarkerColor(issue.severity);
+                  final color = _getStatusMarkerColor(issue.statusName);
+                  final icon = _getStatusMarkerIcon(issue.statusName);
                   final isSelected = _selectedIssue?.issueId == issue.issueId;
 
                   return Marker(
@@ -168,9 +223,9 @@ class _MapScreenState extends State<MapScreen> {
                           ],
                         ),
                         child: Icon(
-                          Icons.location_on,
+                          icon,
                           color: isSelected ? color : Colors.white,
-                          size: isSelected ? 26 : 22,
+                          size: isSelected ? 24 : 20,
                         ),
                       ),
                     ),
@@ -178,6 +233,27 @@ class _MapScreenState extends State<MapScreen> {
                 }).toList(),
               ),
             ],
+          ),
+
+          // Status Legend Bar
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildLegendPill('Pending', const Color(0xFFD97706)),
+                  const SizedBox(width: 6),
+                  _buildLegendPill('In Progress', const Color(0xFF2563EB)),
+                  const SizedBox(width: 6),
+                  _buildLegendPill('Resolved', const Color(0xFF16A34A)),
+                  const SizedBox(width: 6),
+                  _buildLegendPill('Rejected', const Color(0xFFDC2626)),
+                ],
+              ),
+            ),
           ),
 
           // Loading overlay
@@ -252,7 +328,7 @@ class _MapScreenState extends State<MapScreen> {
               right: 16,
               bottom: 16,
               child: Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.background,
                   borderRadius: BorderRadius.circular(16),
@@ -267,9 +343,9 @@ class _MapScreenState extends State<MapScreen> {
                   children: [
                     Row(
                       children: [
-                        SeverityBadge(severity: _selectedIssue!.severity),
-                        const SizedBox(width: 6),
                         StatusBadge(status: _selectedIssue!.statusName ?? 'REPORTED'),
+                        const SizedBox(width: 6),
+                        SeverityBadge(severity: _selectedIssue!.severity),
                         const Spacer(),
                         IconButton(
                           icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
@@ -279,50 +355,148 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _selectedIssue!.title,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.textPrimary),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _selectedIssue!.description,
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (_selectedIssue!.territoryName != null) ...[
-                          const Icon(Icons.location_on, size: 14, color: AppColors.primary),
-                          const SizedBox(width: 4),
-                          Text(_selectedIssue!.territoryName!, style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600)),
-                        ],
-                        const Spacer(),
-                        ElevatedButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => IssueDetailScreen(issueId: _selectedIssue!.issueId),
-                              ),
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            width: 68,
+                            height: 68,
+                            color: AppColors.surfaceVariant,
+                            child: _selectedIssue!.images.isNotEmpty &&
+                                    _selectedIssue!.images.first.imageUrl.trim().isNotEmpty
+                                ? Image.network(
+                                    _selectedIssue!.images.first.imageUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => const Icon(
+                                      Icons.broken_image_outlined,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.photo_library_outlined,
+                                    color: AppColors.textMuted,
+                                    size: 26,
+                                  ),
                           ),
-                          child: const Text('View Issue', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _selectedIssue!.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15.5,
+                                  color: AppColors.textPrimary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(Icons.person_outline, size: 13, color: AppColors.textSecondary),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      _selectedIssue!.userFullName?.trim().isNotEmpty == true
+                                          ? _selectedIssue!.userFullName!
+                                          : 'Citizen',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(Icons.location_on, size: 13, color: AppColors.primary),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      _selectedIssue!.territoryName ??
+                                          _selectedIssue!.locationPoint ??
+                                          '${_selectedIssue!.latitude!.toStringAsFixed(4)}, ${_selectedIssue!.longitude!.toStringAsFixed(4)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => IssueDetailScreen(issueId: _selectedIssue!.issueId),
+                            ),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text(
+                          'View Details',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5),
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegendPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.background.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+          ),
         ],
       ),
     );

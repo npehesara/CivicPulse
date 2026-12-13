@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/date_formatter.dart';
 import '../../../issues/data/models/issue_model.dart';
 import '../../../issues/data/repositories/issue_repository.dart';
 import '../../../issues/presentation/screens/issue_detail_screen.dart';
@@ -61,6 +62,30 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
     }
   }
 
+  Future<void> _toggleUpvote(IssueModel issue) async {
+    final index = _publicIssues.indexWhere((i) => i.issueId == issue.issueId);
+    if (index == -1) return;
+
+    final currentHasUpvoted = issue.hasUpvoted;
+    final newCount = currentHasUpvoted ? (issue.upvoteCount - 1).clamp(0, 999999) : issue.upvoteCount + 1;
+    setState(() {
+      _publicIssues[index] = issue.copyWith(hasUpvoted: !currentHasUpvoted, upvoteCount: newCount);
+    });
+
+    try {
+      final repo = context.read<IssueRepository>();
+      if (currentHasUpvoted) {
+        await repo.removeUpvote(issue.issueId);
+      } else {
+        await repo.addUpvote(issue.issueId);
+      }
+    } catch (_) {
+      if (mounted && index < _publicIssues.length) {
+        setState(() => _publicIssues[index] = issue);
+      }
+    }
+  }
+
   Future<void> _startChat() async {
     if (_user == null) return;
     try {
@@ -115,8 +140,12 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                 )
               : _user == null
                   ? const Center(child: Text('User not found'))
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
+                  : RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: _loadData,
+                      child: SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -151,14 +180,27 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                                           child: CircleAvatar(
                                             radius: 32,
                                             backgroundColor: AppColors.primaryLight,
-                                            child: Text(
-                                              _user!.fullName.isNotEmpty ? _user!.fullName[0].toUpperCase() : 'C',
-                                              style: const TextStyle(
-                                                fontSize: 26,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.primary,
-                                              ),
-                                            ),
+                                            backgroundImage: (_user!.profileImage != null &&
+                                                    _user!.profileImage!.trim().isNotEmpty)
+                                                ? NetworkImage(_user!.profileImage!)
+                                                : null,
+                                            onBackgroundImageError: (_user!.profileImage != null &&
+                                                    _user!.profileImage!.trim().isNotEmpty)
+                                                ? (_, _) {}
+                                                : null,
+                                            child: (_user!.profileImage == null ||
+                                                    _user!.profileImage!.trim().isEmpty)
+                                                ? Text(
+                                                    _user!.fullName.isNotEmpty
+                                                        ? _user!.fullName[0].toUpperCase()
+                                                        : 'C',
+                                                    style: const TextStyle(
+                                                      fontSize: 26,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: AppColors.primary,
+                                                    ),
+                                                  )
+                                                : null,
                                           ),
                                         ),
                                         const SizedBox(height: 8),
@@ -186,20 +228,61 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                                             ),
                                           ),
                                         ),
-                                        if (_user!.registeredTerritoryName != null) ...[
-                                          const SizedBox(height: 8),
+                                          if (_user!.registeredTerritoryName != null) ...[
+                                            const SizedBox(height: 8),
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                const Icon(Icons.location_on_outlined, size: 14, color: AppColors.primary),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  _user!.registeredTerritoryName!,
+                                                  style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w600),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                          const SizedBox(height: 12),
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.center,
                                             children: [
-                                              const Icon(Icons.location_on_outlined, size: 14, color: AppColors.primary),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                _user!.registeredTerritoryName!,
-                                                style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w600),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.surfaceVariant,
+                                                  borderRadius: BorderRadius.circular(10),
+                                                  border: Border.all(color: AppColors.border),
+                                                ),
+                                                child: Text(
+                                                  '${_user!.publicIssuesCount} Public ${_user!.publicIssuesCount == 1 ? 'Report' : 'Reports'}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AppColors.textPrimary,
+                                                  ),
+                                                ),
                                               ),
+                                              if (_user!.createdAt != null && _user!.createdAt!.isNotEmpty) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.surfaceVariant,
+                                                    borderRadius: BorderRadius.circular(10),
+                                                    border: Border.all(color: AppColors.border),
+                                                  ),
+                                                  child: Text(
+                                                    'Joined ${DateFormatter.formatDate(_user!.createdAt!)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: AppColors.textSecondary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ],
                                           ),
-                                        ],
                                         const SizedBox(height: 16),
 
                                         // Start Message button
@@ -256,6 +339,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                                 final issue = _publicIssues[index];
                                 return IssueCard(
                                   issue: issue,
+                                  onUpvoteToggle: () => _toggleUpvote(issue),
                                   onTap: () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => IssueDetailScreen(issueId: issue.issueId)),
@@ -267,6 +351,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                         ],
                       ),
                     ),
+                  ),
     );
   }
 }

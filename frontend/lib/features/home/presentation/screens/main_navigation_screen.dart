@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../issues/presentation/screens/create_issue_screen.dart';
 import '../../../map/presentation/screens/map_screen.dart';
 import '../../../messages/presentation/controllers/message_controller.dart';
 import '../../../notifications/presentation/controllers/notification_controller.dart';
@@ -8,7 +9,7 @@ import '../../../notifications/presentation/screens/notifications_tab_screen.dar
 import '../../../users/presentation/screens/profile_screen.dart';
 import 'home_feed_screen.dart';
 
-/// Main navigation shell containing the 4 primary tabs: Home | Map | Notifications | Profile
+/// Main navigation shell containing the 5 primary tabs: Home | Map | Report | Notifications | Profile
 class MainNavigationScreen extends StatefulWidget {
   final int initialIndex;
 
@@ -27,6 +28,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     NotificationsTabScreen(),
     ProfileScreen(),
   ];
+
+  int get _navBarSelectedIndex => _currentIndex >= 2 ? _currentIndex + 1 : _currentIndex;
+
+  Future<void> _onDestinationSelected(int destinationIndex) async {
+    if (destinationIndex == 2) {
+      final created = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => const CreateIssueScreen()),
+      );
+      if (created == true && mounted) {
+        setState(() => _currentIndex = 0);
+      }
+      return;
+    }
+
+    final stackIndex = destinationIndex > 2 ? destinationIndex - 1 : destinationIndex;
+    setState(() => _currentIndex = stackIndex);
+  }
 
   @override
   void initState() {
@@ -67,8 +85,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ),
         ),
         child: NavigationBar(
-          selectedIndex: _currentIndex,
-          onDestinationSelected: (index) => setState(() => _currentIndex = index),
+          selectedIndex: _navBarSelectedIndex,
+          onDestinationSelected: _onDestinationSelected,
           backgroundColor: AppColors.background,
           surfaceTintColor: Colors.transparent,
           elevation: 8,
@@ -83,6 +101,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               icon: Icon(Icons.map_outlined),
               selectedIcon: Icon(Icons.map),
               label: 'Map',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.add_circle_outline, color: AppColors.primary),
+              selectedIcon: Icon(Icons.add_circle, color: AppColors.primary),
+              label: 'Report',
             ),
             NavigationDestination(
               icon: Badge(

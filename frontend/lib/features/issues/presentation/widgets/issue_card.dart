@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../data/models/issue_model.dart';
@@ -28,6 +29,18 @@ class IssueCard extends StatefulWidget {
 
 class _IssueCardState extends State<IssueCard> {
   bool _isExpanded = false;
+  int _activeImageIndex = 0;
+
+  void _shareIssue(IssueModel issue) {
+    final locationText = issue.territoryName ?? issue.locationPoint ?? 'CivicPulse Community';
+    final statusText = issue.statusName ?? 'Reported';
+    final summary =
+        'CivicPulse Issue #${issue.issueId}: ${issue.title}\n'
+        'Location: $locationText\n'
+        'Status: $statusText\n\n'
+        '${issue.description}';
+    Share.share(summary, subject: 'CivicPulse: ${issue.title}');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +49,9 @@ class _IssueCardState extends State<IssueCard> {
         ? issue.userFullName!.trim()
         : 'Citizen';
     final initial = reporterName.isNotEmpty ? reporterName[0].toUpperCase() : 'C';
-    final hasImage = issue.images.isNotEmpty && issue.images.first.imageUrl.trim().isNotEmpty;
+    final validImages = issue.images.where((img) => img.imageUrl.trim().isNotEmpty).toList();
+    final hasImage = validImages.isNotEmpty;
+    final hasProfileAvatar = issue.userProfileImage != null && issue.userProfileImage!.trim().isNotEmpty;
     final isLongDescription = issue.description.length > 130;
 
     return Container(
@@ -76,14 +91,20 @@ class _IssueCardState extends State<IssueCard> {
                       child: CircleAvatar(
                         radius: 20,
                         backgroundColor: AppColors.primaryLight,
-                        child: Text(
-                          initial,
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
+                        backgroundImage: hasProfileAvatar
+                            ? NetworkImage(issue.userProfileImage!)
+                            : null,
+                        onBackgroundImageError: hasProfileAvatar ? (_, _) {} : null,
+                        child: !hasProfileAvatar
+                            ? Text(
+                                initial,
+                                style: const TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              )
+                            : null,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -277,11 +298,12 @@ class _IssueCardState extends State<IssueCard> {
                   ),
                 ],
 
-                // 5. Image Preview Container
-                if (hasImage) ...[
-                  const SizedBox(height: 10),
-                  _buildImagePreview(issue.images.first.imageUrl),
-                ],
+                // 5. Image Preview Carousel or Clean Placeholder
+                const SizedBox(height: 10),
+                if (hasImage)
+                  _buildImageCarousel(validImages.map((img) => img.imageUrl).toList())
+                else
+                  _buildNoImagePlaceholder(issue),
 
                 const SizedBox(height: 10),
 
@@ -397,10 +419,10 @@ class _IssueCardState extends State<IssueCard> {
                       ),
                     ),
 
-                    // Details Button
+                    // Share Button
                     Expanded(
                       child: InkWell(
-                        onTap: widget.onTap,
+                        onTap: () => _shareIssue(issue),
                         borderRadius: BorderRadius.circular(8),
                         child: const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
@@ -408,13 +430,13 @@ class _IssueCardState extends State<IssueCard> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                Icons.arrow_outward,
+                                Icons.share_outlined,
                                 size: 17,
                                 color: AppColors.textSecondary,
                               ),
-                              SizedBox(width: 4),
+                              SizedBox(width: 5),
                               Text(
-                                'Details',
+                                'Share',
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
@@ -436,39 +458,238 @@ class _IssueCardState extends State<IssueCard> {
     );
   }
 
-  Widget _buildImagePreview(String imageUrl) {
+  Widget _buildImageCarousel(List<String> imageUrls) {
+    if (imageUrls.length == 1) {
+      return GestureDetector(
+        onTap: () => _openFullScreenImageViewer(context, imageUrls, 0),
+        child: _buildImagePreview(imageUrls.first),
+      );
+    }
+
+    return Column(
+      children: [
+        Stack(
+          children: [
+            SizedBox(
+              height: 220,
+              width: double.infinity,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: PageView.builder(
+                  itemCount: imageUrls.length,
+                  onPageChanged: (idx) => setState(() => _activeImageIndex = idx),
+                  itemBuilder: (_, idx) => GestureDetector(
+                    onTap: () => _openFullScreenImageViewer(context, imageUrls, idx),
+                    child: _buildImagePreview(imageUrls[idx], rounded: false),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${_activeImageIndex + 1}/${imageUrls.length}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            imageUrls.length,
+            (idx) => AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: _activeImageIndex == idx ? 16 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: _activeImageIndex == idx ? AppColors.primary : AppColors.border,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _openFullScreenImageViewer(
+    BuildContext context,
+    List<String> imageUrls,
+    int initialIndex,
+  ) {
+    final pageController = PageController(initialPage: initialIndex);
+    int currentIndex = initialIndex;
+
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.92),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setModalState) => Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: pageController,
+                itemCount: imageUrls.length,
+                onPageChanged: (idx) => setModalState(() => currentIndex = idx),
+                itemBuilder: (_, idx) {
+                  final url = imageUrls[idx];
+                  return Center(
+                    child: InteractiveViewer(
+                      minScale: 0.8,
+                      maxScale: 4.0,
+                      child: url.startsWith('data:image')
+                          ? Image.memory(
+                              base64Decode(
+                                url.contains(',') ? url.substring(url.indexOf(',') + 1) : url,
+                              ),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => _buildFallbackImage(),
+                            )
+                          : Image.network(
+                              url,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => _buildFallbackImage(),
+                            ),
+                    ),
+                  );
+                },
+              ),
+              Positioned(
+                top: 16,
+                left: 16,
+                right: 16,
+                child: SafeArea(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (imageUrls.length > 1)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            '${currentIndex + 1}/${imageUrls.length}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      IconButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNoImagePlaceholder(IssueModel issue) {
+    final pointLabel = issue.locationPoint?.trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.8)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.photo_library_outlined, color: AppColors.primary, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'No evidence photo attached',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                if (pointLabel != null && pointLabel.isNotEmpty)
+                  Text(
+                    pointLabel,
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImagePreview(String imageUrl, {bool rounded = true}) {
+    Widget content;
     if (imageUrl.startsWith('data:image')) {
       try {
         final commaIndex = imageUrl.indexOf(',');
         final base64Str = commaIndex != -1 ? imageUrl.substring(commaIndex + 1) : imageUrl;
         final bytes = base64Decode(base64Str);
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            constraints: const BoxConstraints(maxHeight: 220),
-            width: double.infinity,
-            color: AppColors.surfaceVariant,
-            child: Image.memory(
-              bytes,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => _buildFallbackImage(),
-            ),
+        content = Container(
+          constraints: const BoxConstraints(maxHeight: 220),
+          width: double.infinity,
+          color: AppColors.surfaceVariant,
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _buildFallbackImage(),
           ),
         );
       } catch (_) {
         return const SizedBox.shrink();
       }
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
+    } else {
+      content = Container(
         constraints: const BoxConstraints(maxHeight: 220),
         width: double.infinity,
         color: AppColors.surfaceVariant,
         child: Image.network(
           imageUrl,
           fit: BoxFit.cover,
+          cacheWidth: 900,
+          gaplessPlayback: true,
           loadingBuilder: (context, child, loadingProgress) {
             if (loadingProgress == null) return child;
             return Container(
@@ -484,7 +705,13 @@ class _IssueCardState extends State<IssueCard> {
           },
           errorBuilder: (_, _, _) => _buildFallbackImage(),
         ),
-      ),
+      );
+    }
+
+    if (!rounded) return content;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: content,
     );
   }
 

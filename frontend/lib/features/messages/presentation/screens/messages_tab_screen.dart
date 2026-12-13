@@ -117,19 +117,33 @@ class _MessagesTabScreenState extends State<MessagesTabScreen> {
                 width: hasUnread ? 1.5 : 1.0,
               ),
             ),
-            child: ListTile(
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               leading: CircleAvatar(
                 radius: 24,
                 backgroundColor: hasUnread ? AppColors.primary : AppColors.primaryLight,
-                child: Text(
-                  title.isNotEmpty ? title[0].toUpperCase() : 'C',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: hasUnread ? Colors.white : AppColors.primary,
-                    fontSize: 16,
-                  ),
-                ),
+                backgroundImage: (conv.otherParticipant?.profileImage != null &&
+                        conv.otherParticipant!.profileImage!.trim().isNotEmpty)
+                    ? NetworkImage(conv.otherParticipant!.profileImage!)
+                    : null,
+                onBackgroundImageError: (conv.otherParticipant?.profileImage != null &&
+                        conv.otherParticipant!.profileImage!.trim().isNotEmpty)
+                    ? (_, _) {}
+                    : null,
+                child: (conv.otherParticipant?.profileImage == null ||
+                        conv.otherParticipant!.profileImage!.trim().isEmpty)
+                    ? Text(
+                        title.isNotEmpty ? title[0].toUpperCase() : 'C',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: hasUnread ? Colors.white : AppColors.primary,
+                          fontSize: 16,
+                        ),
+                      )
+                    : null,
               ),
               title: Row(
                 children: [
@@ -190,6 +204,7 @@ class _MessagesTabScreenState extends State<MessagesTabScreen> {
                   MaterialPageRoute(builder: (_) => ChatScreen(conversation: conv)),
                 );
               },
+              ),
             ),
           );
         },

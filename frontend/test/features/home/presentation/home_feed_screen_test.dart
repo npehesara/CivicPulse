@@ -1,3 +1,4 @@
+import 'package:civicpulse_frontend/core/utils/image_utils.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/auth_response_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/login_request_model.dart';
 import 'package:civicpulse_frontend/features/authentication/data/models/register_request_model.dart';
@@ -88,6 +89,12 @@ class StubIssueRepo implements IssueRepository {
   Future<List<CategoryModel>> getCategories() async => categories;
   @override
   Future<List<TerritoryModel>> getTerritories() async => [];
+  @override
+  Future<TerritoryModel> lookupTerritoryByCoordinates({required double latitude, required double longitude}) async =>
+      const TerritoryModel(territoryId: 1, territoryName: 'Colombo', regionType: 'DISTRICT');
+  @override
+  Future<IssueModel> createIssueWithImages(Map<String, dynamic> issueBody, List<ProcessedImageResult> images) async =>
+      createIssue(issueBody);
   @override
   Future<List<DepartmentModel>> getDepartments({int? territoryId}) async => [];
   @override
@@ -237,10 +244,74 @@ void main() {
     expect(find.text('Broken Streetlight'), findsOneWidget);
     expect(find.text('Kasun Perera'), findsOneWidget);
     expect(find.text('Galle'), findsOneWidget);
+    expect(find.text('No evidence photo attached'), findsOneWidget);
     expect(find.text('Upvote'), findsOneWidget);
     expect(find.text('Comment'), findsOneWidget);
-    expect(find.text('Details'), findsOneWidget);
+    expect(find.text('Share'), findsOneWidget);
     expect(find.text('14'), findsOneWidget);
     expect(find.text('3 comments'), findsOneWidget);
+  });
+
+  testWidgets('HomeFeedScreen displays single uploaded image without empty placeholder', (WidgetTester tester) async {
+    const issueWithOneImage = IssueModel(
+      issueId: 102,
+      title: 'Damaged Road',
+      description: 'Large pothole on main road.',
+      userFullName: 'Nimal Silva',
+      territoryName: 'Colombo',
+      createdAt: '2026-12-13T10:00:00',
+      updatedAt: '2026-12-13T10:00:00',
+      images: [
+        IssueImageModel(
+          imageId: 1,
+          imageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      buildTestWidget(
+        child: const HomeFeedScreen(),
+        issues: [issueWithOneImage],
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Damaged Road'), findsOneWidget);
+    expect(find.text('No evidence photo attached'), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  testWidgets('HomeFeedScreen displays swipeable carousel and counter for multiple images', (WidgetTester tester) async {
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const issueWithMultipleImages = IssueModel(
+      issueId: 103,
+      title: 'Overflowing Garbage',
+      description: 'Multiple bins overflowing near station.',
+      userFullName: 'Amaya Fernando',
+      territoryName: 'Kandy',
+      createdAt: '2026-12-13T10:00:00',
+      updatedAt: '2026-12-13T10:00:00',
+      images: [
+        IssueImageModel(imageId: 1, imageUrl: tinyPng),
+        IssueImageModel(imageId: 2, imageUrl: tinyPng),
+        IssueImageModel(imageId: 3, imageUrl: tinyPng),
+      ],
+    );
+
+    await tester.pumpWidget(
+      buildTestWidget(
+        child: const HomeFeedScreen(),
+        issues: [issueWithMultipleImages],
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Overflowing Garbage'), findsOneWidget);
+    expect(find.text('No evidence photo attached'), findsNothing);
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.byType(PageView), findsOneWidget);
   });
 }

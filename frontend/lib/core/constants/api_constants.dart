@@ -38,23 +38,27 @@ class ApiConstants {
 
   // Auth Endpoints (Legacy / Registration)
   static const String registerEndpoint = '/api/auth/register';
+  static const String registerPendingEndpoint = '/api/auth/register/pending';
   static const String loginEndpoint = '/api/auth/login';
 
   // User & Profile Endpoints
   static const String userMeEndpoint = '/api/users/me';
   static const String userProfileImageEndpoint = '/api/users/me/profile-image';
   static const String userPasswordEndpoint = '/api/users/me/password';
+  static const String userChangePasswordLaunchEndpoint = '/api/users/me/change-password-launch';
   static String userProfileEndpoint(int id) => '/api/users/$id';
   static const String userSearchEndpoint = '/api/users/search';
 
   // Issue Endpoints
   static const String issuesEndpoint = '/api/issues';
+  static const String issuesWithImagesEndpoint = '/api/issues/with-images';
   static String issueDetailEndpoint(int id) => '/api/issues/$id';
 
   // Category, Territory, Department, Status
   static const String categoriesEndpoint = '/api/categories';
   static const String statusesEndpoint = '/api/statuses';
   static const String territoriesEndpoint = '/api/territories';
+  static const String territoryLookupEndpoint = '/api/territories/lookup';
   static const String departmentsEndpoint = '/api/departments';
 
   // Comments
@@ -68,6 +72,7 @@ class ApiConstants {
 
   // Images
   static String issueImagesEndpoint(int issueId) => '/api/issues/$issueId/images';
+  static String issueImagesUploadEndpoint(int issueId) => '/api/issues/$issueId/images/upload';
   static String deleteIssueImageEndpoint(int issueId, int imageId) => '/api/issues/$issueId/images/$imageId';
 
   // Notifications

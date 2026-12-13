@@ -23,13 +23,31 @@ class HomeFeedScreen extends StatefulWidget {
 }
 
 class _HomeFeedScreenState extends State<HomeFeedScreen> {
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthController>();
       context.read<IssueController>().init(auth.currentUser);
     });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 320) {
+      final auth = context.read<AuthController>();
+      context.read<IssueController>().loadMore(currentUser: auth.currentUser);
+    }
   }
 
   String _getTimeGreeting() {
@@ -65,6 +83,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
         color: AppColors.primary,
         onRefresh: () => issueController.loadFeed(currentUser: currentUser, isRefresh: true),
         child: CustomScrollView(
+          controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
@@ -325,9 +344,27 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 ),
               ),
 
-            // Bottom safe padding
-            const SliverToBoxAdapter(
-              child: SizedBox(height: 24),
+            // Pagination footer & bottom safe padding
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: issueController.isLoadingMore
+                    ? const Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary),
+                        ),
+                      )
+                    : (!issueController.hasMore && issueController.issues.isNotEmpty)
+                        ? const Center(
+                            child: Text(
+                              'You have reached the end of the feed',
+                              style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                            ),
+                          )
+                        : const SizedBox(height: 8),
+              ),
             ),
           ],
         ),
