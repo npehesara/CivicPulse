@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  FileDown,
   Filter,
   History,
   LogOut,
@@ -47,6 +48,7 @@ import { NotificationCenter, type PopupAlert } from './components/NotificationCe
 import { IssueDetailModal } from './components/IssueDetailModal';
 import { ProblemHistoryView } from './components/ProblemHistoryView';
 import { DepartmentProfileModal } from './components/DepartmentProfileModal';
+import { generateDepartmentReportPdf } from './departmentReportPdf';
 
 type DashboardTab = 'LATEST' | 'MAP' | 'HISTORY';
 type IssueScope = 'DEPARTMENT' | 'ALL';
@@ -81,6 +83,7 @@ export const DepartmentDashboard: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState(false);
   const [errorBanner, setErrorBanner] = useState('');
   const [toastFeedback, setToastFeedback] = useState('');
   const [busyIssueId, setBusyIssueId] = useState<number | null>(null);
@@ -533,6 +536,61 @@ export const DepartmentDashboard: React.FC = () => {
     setDecisionFilter('ALL');
   };
 
+  const handleDownloadReport = async () => {
+    if (downloadingReport) return;
+    setDownloadingReport(true);
+    setErrorBanner('');
+
+    try {
+      if (!activeDepartmentId) {
+        throw new Error('Unable to identify the logged-in department. Please refresh and try again.');
+      }
+
+      let reportIssues: IssueResponse[];
+      let reportModerationMap: Record<number, ModerationStatus>;
+
+      if (issueScope === 'DEPARTMENT' && !errorBanner) {
+        reportIssues = issues.filter(
+          (issue) => issue.departmentId == null || issue.departmentId === activeDepartmentId
+        );
+        reportModerationMap = moderationMap;
+      } else {
+        const issuesPage = await departmentApi.getIssues({
+          departmentId: activeDepartmentId,
+          size: 200,
+          sortBy: 'createdAt',
+          sortDir: 'desc',
+        });
+        reportIssues = issuesPage.content;
+        const modResults = await Promise.allSettled(
+          reportIssues.map(async (issue) => ({
+            issueId: issue.issueId,
+            mod: await departmentApi.getModeration(issue.issueId),
+          }))
+        );
+        reportModerationMap = {};
+        modResults.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value.mod) {
+            reportModerationMap[res.value.issueId] = res.value.mod.textModerationStatus;
+          }
+        });
+      }
+
+      generateDepartmentReportPdf({
+        departmentName: displayName,
+        territoryName: activeDepartment?.territoryName || profile?.territoryName || null,
+        issues: reportIssues,
+        moderationMap: reportModerationMap,
+      });
+      setToastFeedback('Department PDF report downloaded.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate department PDF report.';
+      setErrorBanner(msg);
+    } finally {
+      setDownloadingReport(false);
+    }
+  };
+
   return (
     <div className="portal-shell">
       <header className="portal-header">
@@ -567,6 +625,16 @@ export const DepartmentDashboard: React.FC = () => {
             onOpenIssueById={(id) => void handleOpenIssueById(id)}
             recentIssues={issues}
           />
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => void handleDownloadReport()}
+            disabled={loading || downloadingReport}
+          >
+            <FileDown size={15} aria-hidden="true" />
+            <span>{downloadingReport ? 'Generating PDF...' : 'Download Report (PDF)'}</span>
+          </button>
 
           <button
             type="button"
