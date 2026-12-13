@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -131,8 +132,11 @@ public class DepartmentService {
     }
 
     private Department attachOrUpdateOfficialAccount(Department department, String rawPassword) {
-        if (rawPassword == null || rawPassword.length() < 8) {
-            throw new IllegalArgumentException("Department account password must be at least 8 characters");
+        if (rawPassword == null || rawPassword.isBlank()) {
+            throw new IllegalArgumentException("Department account password cannot be blank or whitespace only");
+        }
+        if (rawPassword.length() < 8 || rawPassword.length() > 100) {
+            throw new IllegalArgumentException("Department account password must be between 8 and 100 characters");
         }
 
         User officialUser = department.getOfficialUser();
@@ -154,6 +158,8 @@ public class DepartmentService {
         officialUser.setPasswordHash(passwordEncoder.encode(rawPassword));
         officialUser.setRole(Role.OFFICIAL);
         officialUser.setAccountStatus(AccountStatus.ACTIVE);
+        officialUser.setTokenVersion((officialUser.getTokenVersion() == null ? 0L : officialUser.getTokenVersion()) + 1L);
+        officialUser.setPasswordChangedAt(Instant.now());
 
         User savedUser = userRepository.save(officialUser);
         department.setOfficialUser(savedUser);

@@ -3,23 +3,34 @@ package civicpulse_backend.controller;
 import civicpulse_backend.dto.department.DepartmentCredentialsRequest;
 import civicpulse_backend.dto.department.DepartmentRequest;
 import civicpulse_backend.dto.department.DepartmentResponse;
+import civicpulse_backend.service.DepartmentPasswordLaunchService;
 import civicpulse_backend.service.DepartmentService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/departments")
 public class DepartmentController {
 
     private final DepartmentService departmentService;
+    private final DepartmentPasswordLaunchService passwordLaunchService;
 
-    public DepartmentController(DepartmentService departmentService) {
+    @Value("${civicpulse.app.base-url:}")
+    private String configuredBaseUrl;
+
+    public DepartmentController(
+            DepartmentService departmentService,
+            DepartmentPasswordLaunchService passwordLaunchService) {
         this.departmentService = departmentService;
+        this.passwordLaunchService = passwordLaunchService;
     }
 
     @PostMapping
@@ -62,5 +73,28 @@ public class DepartmentController {
             @Valid @RequestBody DepartmentCredentialsRequest request) {
         DepartmentResponse response = departmentService.provisionDepartmentAccount(id, request.getPassword());
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/{id}/password-launch")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> createDepartmentPasswordLaunchUrl(@PathVariable Long id) {
+        String ticket = passwordLaunchService.createAdminLaunchTicket(id);
+        String launchUrl = resolveBaseUrl() + "/account/department-password?ticket=" + ticket;
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("launchUrl", launchUrl));
+    }
+
+    @PostMapping("/me/change-password-launch")
+    @PreAuthorize("hasRole('OFFICIAL')")
+    public ResponseEntity<Map<String, String>> createDepartmentSelfChangePasswordLaunchUrl() {
+        String ticket = passwordLaunchService.createDepartmentSelfChangeTicket();
+        String launchUrl = resolveBaseUrl() + "/account/department-change-password?ticket=" + ticket;
+        return ResponseEntity.ok(Map.of("launchUrl", launchUrl));
+    }
+
+    private String resolveBaseUrl() {
+        if (configuredBaseUrl != null && !configuredBaseUrl.isBlank()) {
+            return configuredBaseUrl.trim().replaceAll("/+$", "");
+        }
+        return ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
     }
 }
