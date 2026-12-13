@@ -15,5 +15,7 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
     List<Issue> findByTerritory_TerritoryId(Long territoryId);
     boolean existsByTerritory_TerritoryId(Long territoryId);
     long countByUser_UserId(Long userId);
+    long countByUser_UserIdAndIsDeletedFalse(Long userId);
     long countByUser_UserIdAndVisibility(Long userId, Visibility visibility);
+    long countByUser_UserIdAndVisibilityAndIsDeletedFalse(Long userId, Visibility visibility);
 }

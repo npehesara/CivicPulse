@@ -1,5 +1,6 @@
 package civicpulse_backend.service;
 
+import civicpulse_backend.dto.image.ImageResponse;
 import civicpulse_backend.dto.issue.CreateIssueRequest;
 import civicpulse_backend.dto.issue.IssueResponse;
 import civicpulse_backend.dto.issue.UpdateIssueRequest;
@@ -18,7 +19,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class IssueService {
@@ -174,7 +179,8 @@ public class IssueService {
 
         IssueResponse created = createIssue(request);
         if (!nonEmptyImages.isEmpty()) {
-            issueImageService.uploadIssueImages(created.getIssueId(), nonEmptyImages);
+            List<ImageResponse> uploaded = issueImageService.uploadIssueImages(created.getIssueId(), nonEmptyImages);
+            created.setImages(uploaded);
         }
         return created;
     }
@@ -194,6 +200,7 @@ public class IssueService {
 
         Specification<Issue> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.or(cb.isFalse(root.get("isDeleted")), cb.isNull(root.get("isDeleted"))));
 
             if (categoryId != null) {
                 predicates.add(cb.equal(root.get("category").get("categoryId"), categoryId));
@@ -248,11 +255,8 @@ public class IssueService {
         };
 
         Page<Issue> issues = issueRepository.findAll(spec, pageable);
-        return issues.map(issue -> {
-            long upvotes = upvoteRepository.countByIssue_IssueId(issue.getIssueId());
-            long comments = commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(issue.getIssueId()).size();
-            return IssueResponse.fromEntity(issue, upvotes, comments);
-        });
+        List<IssueResponse> enriched = toIssueResponses(issues.getContent(), currentUser);
+        return new org.springframework.data.domain.PageImpl<>(enriched, pageable, issues.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -260,12 +264,17 @@ public class IssueService {
         Issue issue = issueRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + id));
 
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
+            throw new ResourceNotFoundException("Issue not found with id: " + id);
+        }
+
+        User currentUser = null;
+        try {
+            currentUser = securityUtils.getCurrentUser();
+        } catch (Exception ignored) {
+        }
+
         if (issue.getVisibility() == Visibility.PRIVATE) {
-            User currentUser = null;
-            try {
-                currentUser = securityUtils.getCurrentUser();
-            } catch (Exception ignored) {
-            }
             boolean isStaff = currentUser != null && (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.OFFICIAL);
             boolean isOwner = currentUser != null && issue.getUser() != null && issue.getUser().getUserId().equals(currentUser.getUserId());
             if (!isOwner && !isStaff) {
@@ -273,9 +282,7 @@ public class IssueService {
             }
         }
 
-        long upvotes = upvoteRepository.countByIssue_IssueId(issue.getIssueId());
-        long comments = commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(issue.getIssueId()).size();
-        return IssueResponse.fromEntity(issue, upvotes, comments);
+        return toIssueResponses(List.of(issue), currentUser).get(0);
     }
 
     @Transactional
@@ -359,7 +366,11 @@ public class IssueService {
             throw new UnauthorizedOperationException("You do not have permission to delete this issue");
         }
 
-        issueRepository.delete(issue);
+        if (!Boolean.TRUE.equals(issue.getIsDeleted())) {
+            issue.setIsDeleted(true);
+            issue.setDeletedAt(LocalDateTime.now());
+            issueRepository.save(issue);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -375,6 +386,7 @@ public class IssueService {
 
         Specification<Issue> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.or(cb.isFalse(root.get("isDeleted")), cb.isNull(root.get("isDeleted"))));
             predicates.add(cb.isNotNull(root.get("latitude")));
             predicates.add(cb.isNotNull(root.get("longitude")));
             predicates.add(cb.equal(root.get("visibility"), Visibility.PUBLIC));
@@ -385,25 +397,70 @@ public class IssueService {
 
         List<Issue> candidates = issueRepository.findAll(spec);
 
+        User currentUser = null;
+        try {
+            currentUser = securityUtils.getCurrentUser();
+        } catch (Exception ignored) {
+        }
+
         // Exact Haversine distance calculation and sorting by proximity
-        List<IssueResponse> nearbyList = candidates.stream()
+        List<Issue> nearbyIssues = candidates.stream()
                 .filter(i -> calculateHaversineDistanceKm(latitude, longitude, i.getLatitude(), i.getLongitude()) <= radius)
                 .sorted((a, b) -> Double.compare(
                         calculateHaversineDistanceKm(latitude, longitude, a.getLatitude(), a.getLongitude()),
                         calculateHaversineDistanceKm(latitude, longitude, b.getLatitude(), b.getLongitude())
                 ))
-                .map(issue -> {
-                    long upvotes = upvoteRepository.countByIssue_IssueId(issue.getIssueId());
-                    long comments = commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(issue.getIssueId()).size();
-                    return IssueResponse.fromEntity(issue, upvotes, comments);
-                })
                 .toList();
 
         int start = (int) pageable.getOffset();
-        int end = Math.min(start + pageable.getPageSize(), nearbyList.size());
-        List<IssueResponse> paged = (start <= end && start < nearbyList.size()) ? nearbyList.subList(start, end) : List.of();
+        int end = Math.min(start + pageable.getPageSize(), nearbyIssues.size());
+        List<Issue> pagedEntities = (start <= end && start < nearbyIssues.size()) ? nearbyIssues.subList(start, end) : List.of();
+        List<IssueResponse> paged = toIssueResponses(pagedEntities, currentUser);
 
-        return new org.springframework.data.domain.PageImpl<>(paged, pageable, nearbyList.size());
+        return new org.springframework.data.domain.PageImpl<>(paged, pageable, nearbyIssues.size());
+    }
+
+    private List<IssueResponse> toIssueResponses(List<Issue> issues, User currentUser) {
+        if (issues == null || issues.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> issueIds = issues.stream().map(Issue::getIssueId).toList();
+
+        Map<Long, Long> upvoteCounts = new HashMap<>();
+        for (Object[] row : upvoteRepository.countUpvotesByIssueIds(issueIds)) {
+            upvoteCounts.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+
+        Map<Long, Long> commentCounts = new HashMap<>();
+        for (Object[] row : commentRepository.countActiveCommentsByIssueIds(issueIds)) {
+            commentCounts.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+
+        Set<Long> upvotedByMe = new HashSet<>();
+        if (currentUser != null) {
+            upvotedByMe.addAll(upvoteRepository.findUpvotedIssueIdsByUserAndIssueIds(currentUser.getUserId(), issueIds));
+        }
+
+        Map<Long, List<ImageResponse>> imagesByIssue = issueImageService.getImagesForIssueIds(issueIds);
+
+        boolean isStaff = currentUser != null
+                && (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.OFFICIAL);
+
+        return issues.stream().map(issue -> {
+            Long id = issue.getIssueId();
+            boolean isOwner = currentUser != null
+                    && issue.getUser() != null
+                    && issue.getUser().getUserId().equals(currentUser.getUserId());
+            return IssueResponse.fromEntity(
+                    issue,
+                    upvoteCounts.getOrDefault(id, 0L),
+                    commentCounts.getOrDefault(id, 0L),
+                    upvotedByMe.contains(id),
+                    imagesByIssue.getOrDefault(id, List.of()),
+                    isStaff || isOwner
+            );
+        }).toList();
     }
 
     private double calculateHaversineDistanceKm(double lat1, double lon1, double lat2, double lon2) {

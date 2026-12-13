@@ -36,6 +36,12 @@ public class Issue {
     @Column(name = "is_transit_report", nullable = false)
     private Boolean isTransitReport = false;
 
+    @Column(name = "is_deleted", nullable = false)
+    private Boolean isDeleted = false;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -81,6 +87,9 @@ public class Issue {
         }
         if (this.isTransitReport == null) {
             this.isTransitReport = false;
+        }
+        if (this.isDeleted == null) {
+            this.isDeleted = false;
         }
     }
 
@@ -217,5 +226,21 @@ public class Issue {
 
     public void setStatus(IssueStatus status) {
         this.status = status;
+    }
+
+    public Boolean getIsDeleted() {
+        return isDeleted;
+    }
+
+    public void setIsDeleted(Boolean isDeleted) {
+        this.isDeleted = isDeleted;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(LocalDateTime deletedAt) {
+        this.deletedAt = deletedAt;
     }
 }

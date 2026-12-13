@@ -76,7 +76,7 @@ class UpvoteServiceTest {
 
     @Test
     void shouldRemoveUpvoteSuccessfully() {
-        when(issueRepository.existsById(1L)).thenReturn(true);
+        when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
         when(securityUtils.getCurrentUser()).thenReturn(user);
         when(upvoteRepository.findByIssue_IssueIdAndUser_UserId(1L, 1L)).thenReturn(Optional.of(upvote));
         when(upvoteRepository.countByIssue_IssueId(1L)).thenReturn(0L);
@@ -89,7 +89,7 @@ class UpvoteServiceTest {
 
     @Test
     void shouldGetUpvoteCount() {
-        when(issueRepository.existsById(1L)).thenReturn(true);
+        when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
         when(upvoteRepository.countByIssue_IssueId(1L)).thenReturn(42L);
 
         UpvoteCountResponse response = upvoteService.getUpvoteCount(1L);

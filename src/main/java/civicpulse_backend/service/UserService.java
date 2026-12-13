@@ -194,6 +194,8 @@ public class UserService {
         }
 
         currentUser.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        currentUser.setTokenVersion((currentUser.getTokenVersion() == null ? 0L : currentUser.getTokenVersion()) + 1L);
+        currentUser.setPasswordChangedAt(java.time.Instant.now());
         userRepository.save(currentUser);
     }
 
@@ -226,7 +228,7 @@ public class UserService {
                     .orElse(null);
         }
 
-        long publicIssuesCount = issueRepository.countByUser_UserIdAndVisibility(user.getUserId(), Visibility.PUBLIC);
+        long publicIssuesCount = issueRepository.countByUser_UserIdAndVisibilityAndIsDeletedFalse(user.getUserId(), Visibility.PUBLIC);
 
         return PublicUserResponse.fromEntity(user, territoryName, publicIssuesCount);
     }
@@ -246,7 +248,7 @@ public class UserService {
                                 .map(Territory::getTerritoryName)
                                 .orElse(null);
                     }
-                    long publicIssuesCount = issueRepository.countByUser_UserIdAndVisibility(user.getUserId(), Visibility.PUBLIC);
+                    long publicIssuesCount = issueRepository.countByUser_UserIdAndVisibilityAndIsDeletedFalse(user.getUserId(), Visibility.PUBLIC);
                     return PublicUserResponse.fromEntity(user, territoryName, publicIssuesCount);
                 })
                 .collect(Collectors.toList());
@@ -260,7 +262,7 @@ public class UserService {
                     .orElse(null);
         }
 
-        long reportedCount = issueRepository.countByUser_UserId(user.getUserId());
+        long reportedCount = issueRepository.countByUser_UserIdAndIsDeletedFalse(user.getUserId());
         long upvoteCount = upvoteRepository.countByUser_UserId(user.getUserId());
 
         return UserProfileResponse.fromEntity(user, territoryName, reportedCount, upvoteCount);

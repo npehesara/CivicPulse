@@ -33,8 +33,18 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.authorization.InMemoryOAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -349,7 +359,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/territories", "/api/territories/lookup").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/login", DEPARTMENT_LOGIN_PATH).permitAll()
+                        .requestMatchers("/login", DEPARTMENT_LOGIN_PATH, "/reset-password").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/oauth2/**", "/.well-known/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
@@ -491,6 +501,7 @@ public class SecurityConfig {
                     context.getClaims().claims(claims -> {
                         claims.put("userId", user.getUserId());
                         claims.put("fullName", user.getFullName());
+                        claims.put("tokenVersion", user.getTokenVersion() != null ? user.getTokenVersion() : 0L);
                     });
                     departmentRepository.findByOfficialUser_UserId(user.getUserId()).ifPresent(department -> {
                         context.getClaims().claims(claims -> {
@@ -606,8 +617,72 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(JWKSource<SecurityContext> jwkSource) {
-        return OAuth2AuthorizationServerConfiguration.jwtDecoder(jwkSource);
+    public JwtDecoder jwtDecoder(JWKSource<SecurityContext> jwkSource, UserRepository userRepository) {
+        NimbusJwtDecoder decoder = (NimbusJwtDecoder) OAuth2AuthorizationServerConfiguration.jwtDecoder(jwkSource);
+        OAuth2TokenValidator<Jwt> tokenVersionValidator = jwt -> {
+            String subject = jwt.getSubject();
+            if (subject != null) {
+                var userOpt = userRepository.findByEmail(subject);
+                if (userOpt.isPresent()) {
+                    long currentVersion = userOpt.get().getTokenVersion() != null
+                            ? userOpt.get().getTokenVersion()
+                            : 0L;
+                    Object claim = jwt.getClaim("tokenVersion");
+                    long jwtVersion = (claim instanceof Number num) ? num.longValue() : 0L;
+                    if (jwtVersion != currentVersion) {
+                        return OAuth2TokenValidatorResult.failure(
+                                new OAuth2Error("invalid_token", "Token has been invalidated after password change", null));
+                    }
+                }
+            }
+            return OAuth2TokenValidatorResult.success();
+        };
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefault(),
+                tokenVersionValidator));
+        return decoder;
+    }
+
+    @Bean
+    public OAuth2AuthorizationService authorizationService(UserRepository userRepository) {
+        InMemoryOAuth2AuthorizationService delegate = new InMemoryOAuth2AuthorizationService();
+        return new OAuth2AuthorizationService() {
+            @Override
+            public void save(OAuth2Authorization authorization) {
+                delegate.save(authorization);
+            }
+
+            @Override
+            public void remove(OAuth2Authorization authorization) {
+                delegate.remove(authorization);
+            }
+
+            @Override
+            public OAuth2Authorization findById(String id) {
+                return delegate.findById(id);
+            }
+
+            @Override
+            public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
+                OAuth2Authorization auth = delegate.findByToken(token, tokenType);
+                if (auth != null && OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+                    var refreshToken = auth.getRefreshToken();
+                    Instant issuedAt = refreshToken != null && refreshToken.getToken() != null
+                            ? refreshToken.getToken().getIssuedAt()
+                            : null;
+                    if (issuedAt != null && auth.getPrincipalName() != null) {
+                        var userOpt = userRepository.findByEmail(auth.getPrincipalName());
+                        if (userOpt.isPresent()
+                                && userOpt.get().getPasswordChangedAt() != null
+                                && issuedAt.isBefore(userOpt.get().getPasswordChangedAt())) {
+                            delegate.remove(auth);
+                            return null;
+                        }
+                    }
+                }
+                return auth;
+            }
+        };
     }
 
     @Bean

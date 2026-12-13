@@ -7,6 +7,7 @@ import civicpulse_backend.entity.Issue;
 import civicpulse_backend.entity.IssueImage;
 import civicpulse_backend.entity.Role;
 import civicpulse_backend.entity.User;
+import civicpulse_backend.entity.Visibility;
 import civicpulse_backend.exception.ResourceNotFoundException;
 import civicpulse_backend.exception.UnauthorizedOperationException;
 import civicpulse_backend.repository.IssueImageRepository;
@@ -20,7 +21,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -48,6 +53,10 @@ public class IssueImageService {
     public ImageResponse addImageToIssue(Long issueId, CreateImageRequest request) {
         Issue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
+
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
+            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
+        }
 
         User currentUser = securityUtils.getCurrentUser();
         boolean isOwner = issue.getUser().getUserId().equals(currentUser.getUserId());
@@ -90,6 +99,10 @@ public class IssueImageService {
 
         Issue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
+
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
+            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
+        }
 
         User currentUser = securityUtils.getCurrentUser();
         boolean isOwner = issue.getUser().getUserId().equals(currentUser.getUserId());
@@ -138,12 +151,46 @@ public class IssueImageService {
 
     @Transactional(readOnly = true)
     public List<ImageResponse> getImagesForIssue(Long issueId) {
-        if (!issueRepository.existsById(issueId)) {
+        Issue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
+
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
             throw new ResourceNotFoundException("Issue not found with id: " + issueId);
         }
-        return imageRepository.findByIssue_IssueId(issueId).stream()
+
+        if (issue.getVisibility() == Visibility.PRIVATE) {
+            User currentUser = null;
+            try {
+                currentUser = securityUtils.getCurrentUser();
+            } catch (Exception ignored) {
+            }
+            boolean isStaff = currentUser != null
+                    && (currentUser.getRole() == Role.ADMIN || currentUser.getRole() == Role.OFFICIAL);
+            boolean isOwner = currentUser != null
+                    && issue.getUser() != null
+                    && issue.getUser().getUserId().equals(currentUser.getUserId());
+            if (!isOwner && !isStaff) {
+                throw new UnauthorizedOperationException("You do not have permission to view images for this private issue");
+            }
+        }
+
+        return imageRepository.findByIssue_IssueIdOrderByUploadedAtAscImageIdAsc(issueId).stream()
                 .map(ImageResponse::fromEntity)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<ImageResponse>> getImagesForIssueIds(Collection<Long> issueIds) {
+        if (issueIds == null || issueIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return imageRepository.findByIssue_IssueIdInOrderByUploadedAtAscImageIdAsc(issueIds).stream()
+                .map(ImageResponse::fromEntity)
+                .filter(img -> img != null && img.getIssueId() != null)
+                .collect(Collectors.groupingBy(
+                        ImageResponse::getIssueId,
+                        LinkedHashMap::new,
+                        Collectors.toList()));
     }
 
     @Transactional

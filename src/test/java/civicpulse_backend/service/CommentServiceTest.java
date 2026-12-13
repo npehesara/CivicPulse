@@ -80,7 +80,7 @@ class CommentServiceTest {
 
     @Test
     void shouldGetCommentsForIssue() {
-        when(issueRepository.existsById(1L)).thenReturn(true);
+        when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
         when(commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(1L)).thenReturn(List.of(comment));
 
         List<CommentResponse> list = commentService.getCommentsForIssue(1L);

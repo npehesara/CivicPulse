@@ -86,7 +86,7 @@ class UserServiceTest {
     void getCurrentUserProfile_ShouldReturnPopulatedProfile() {
         when(securityUtils.getCurrentUser()).thenReturn(testUser);
         when(territoryRepository.findById(1L)).thenReturn(Optional.of(testTerritory));
-        when(issueRepository.countByUser_UserId(10L)).thenReturn(5L);
+        when(issueRepository.countByUser_UserIdAndIsDeletedFalse(10L)).thenReturn(5L);
         when(upvoteRepository.countByUser_UserId(10L)).thenReturn(12L);
 
         UserProfileResponse response = userService.getCurrentUserProfile();

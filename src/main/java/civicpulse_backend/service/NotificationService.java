@@ -9,6 +9,8 @@ import civicpulse_backend.exception.ResourceNotFoundException;
 import civicpulse_backend.exception.UnauthorizedOperationException;
 import civicpulse_backend.repository.NotificationRepository;
 import civicpulse_backend.security.SecurityUtils;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,6 +50,13 @@ public class NotificationService {
                 .stream()
                 .map(NotificationResponse::fromEntity)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Page<NotificationResponse> getCurrentUserNotificationsPaged(Pageable pageable) {
+        User currentUser = securityUtils.getCurrentUser();
+        return notificationRepository.findByUser_UserIdOrderByCreatedAtDesc(currentUser.getUserId(), pageable)
+                .map(NotificationResponse::fromEntity);
     }
 
     @Transactional(readOnly = true)

@@ -1,6 +1,7 @@
 package civicpulse_backend.entity;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -47,6 +48,12 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "token_version", nullable = false)
+    private Long tokenVersion = 0L;
+
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
     public User() {
     }
 
@@ -70,6 +77,9 @@ public class User {
         }
         if (this.accountStatus == null) {
             this.accountStatus = AccountStatus.ACTIVE;
+        }
+        if (this.tokenVersion == null) {
+            this.tokenVersion = 0L;
         }
     }
 
@@ -179,5 +189,21 @@ public class User {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Long getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(Long tokenVersion) {
+        this.tokenVersion = tokenVersion;
+    }
+
+    public Instant getPasswordChangedAt() {
+        return passwordChangedAt;
+    }
+
+    public void setPasswordChangedAt(Instant passwordChangedAt) {
+        this.passwordChangedAt = passwordChangedAt;
     }
 }

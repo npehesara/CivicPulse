@@ -1,5 +1,6 @@
 package civicpulse_backend.service;
 
+import civicpulse_backend.dto.image.ImageResponse;
 import civicpulse_backend.dto.issue.CreateIssueRequest;
 import civicpulse_backend.dto.issue.IssueResponse;
 import civicpulse_backend.dto.issue.UpdateIssueRequest;
@@ -131,26 +132,35 @@ class IssueServiceTest {
     @Test
     void shouldGetIssueById() {
         when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
-        when(upvoteRepository.countByIssue_IssueId(1L)).thenReturn(5L);
-        when(commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(1L)).thenReturn(Collections.emptyList());
+        when(securityUtils.getCurrentUser()).thenReturn(otherUser);
+        when(upvoteRepository.countUpvotesByIssueIds(List.of(1L))).thenReturn(List.<Object[]>of(new Object[]{1L, 5L}));
+        when(commentRepository.countActiveCommentsByIssueIds(List.of(1L))).thenReturn(Collections.emptyList());
+        when(upvoteRepository.findUpvotedIssueIdsByUserAndIssueIds(otherUser.getUserId(), List.of(1L))).thenReturn(List.of(1L));
+        when(issueImageService.getImagesForIssueIds(List.of(1L))).thenReturn(Collections.emptyMap());
 
         IssueResponse response = issueService.getIssueById(1L);
         assertNotNull(response);
         assertEquals(1L, response.getIssueId());
         assertEquals(5L, response.getUpvoteCount());
+        assertTrue(response.getHasUpvoted());
+        assertNull(response.getUserEmail());
     }
 
     @Test
     void shouldGetIssuesPaginated() {
         Page<Issue> page = new PageImpl<>(List.of(issue));
         when(issueRepository.findAll(any(Specification.class), any(PageRequest.class))).thenReturn(page);
-        when(upvoteRepository.countByIssue_IssueId(1L)).thenReturn(2L);
-        when(commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(1L)).thenReturn(Collections.emptyList());
+        when(upvoteRepository.countUpvotesByIssueIds(List.of(1L))).thenReturn(List.<Object[]>of(new Object[]{1L, 2L}));
+        when(commentRepository.countActiveCommentsByIssueIds(List.of(1L))).thenReturn(Collections.emptyList());
+        when(upvoteRepository.findUpvotedIssueIdsByUserAndIssueIds(user.getUserId(), List.of(1L))).thenReturn(Collections.emptyList());
+        when(issueImageService.getImagesForIssueIds(List.of(1L))).thenReturn(Collections.emptyMap());
 
         when(securityUtils.getCurrentUser()).thenReturn(user);
         Page<IssueResponse> result = issueService.getIssues(null, null, null, null, null, null, null, null, PageRequest.of(0, 10));
         assertNotNull(result);
         assertEquals(1, result.getTotalElements());
+        assertEquals(2L, result.getContent().get(0).getUpvoteCount());
+        assertEquals(user.getEmail(), result.getContent().get(0).getUserEmail());
     }
 
     @Test
@@ -179,12 +189,28 @@ class IssueServiceTest {
     }
 
     @Test
-    void shouldDeleteIssueByOwner() {
+    void shouldSoftDeleteIssueByOwnerAndHideFromSubsequentReads() {
         when(securityUtils.getCurrentUser()).thenReturn(user);
         when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
 
         issueService.deleteIssue(1L);
-        verify(issueRepository).delete(issue);
+
+        assertTrue(issue.getIsDeleted());
+        assertNotNull(issue.getDeletedAt());
+        verify(issueRepository).save(issue);
+        verify(issueRepository, never()).delete(any(Issue.class));
+
+        assertThrows(ResourceNotFoundException.class, () -> issueService.getIssueById(1L));
+    }
+
+    @Test
+    void shouldThrowExceptionWhenUnauthorizedCitizenDeletesIssue() {
+        when(securityUtils.getCurrentUser()).thenReturn(otherUser);
+        when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
+
+        assertThrows(UnauthorizedOperationException.class, () -> issueService.deleteIssue(1L));
+        assertFalse(issue.getIsDeleted());
+        verify(issueRepository, never()).save(any());
     }
 
     @Test
@@ -212,8 +238,9 @@ class IssueServiceTest {
         farIssue.setVisibility(Visibility.PUBLIC);
 
         when(issueRepository.findAll(any(Specification.class))).thenReturn(List.of(nearIssue, farIssue));
-        when(upvoteRepository.countByIssue_IssueId(2L)).thenReturn(0L);
-        when(commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(2L)).thenReturn(Collections.emptyList());
+        when(upvoteRepository.countUpvotesByIssueIds(List.of(2L))).thenReturn(Collections.emptyList());
+        when(commentRepository.countActiveCommentsByIssueIds(List.of(2L))).thenReturn(Collections.emptyList());
+        when(issueImageService.getImagesForIssueIds(List.of(2L))).thenReturn(Collections.emptyMap());
 
         Page<IssueResponse> nearby = issueService.getNearbyIssues(6.9271, 79.8612, 10.0, PageRequest.of(0, 10));
 
@@ -425,5 +452,57 @@ class IssueServiceTest {
         assertEquals(99L, response.getIssueId());
         assertNull(response.getCategoryId());
         assertNull(response.getCategoryName());
+    }
+
+    @Test
+    void shouldReturnBatchImagesForEveryPaginatedFeedIssue() {
+        Issue issue2 = new Issue();
+        issue2.setIssueId(2L);
+        issue2.setTitle("Flooded Road");
+        issue2.setDescription("Waterlogging near market");
+        issue2.setUser(otherUser);
+        issue2.setStatus(reportedStatus);
+        issue2.setVisibility(Visibility.PUBLIC);
+
+        ImageResponse img1 = new ImageResponse();
+        img1.setImageId(10L);
+        img1.setIssueId(1L);
+        img1.setImageUrl("https://res.cloudinary.com/demo/image/upload/v1/issue1_a.jpg");
+
+        ImageResponse img2 = new ImageResponse();
+        img2.setImageId(11L);
+        img2.setIssueId(1L);
+        img2.setImageUrl("https://res.cloudinary.com/demo/image/upload/v1/issue1_b.jpg");
+
+        ImageResponse img3 = new ImageResponse();
+        img3.setImageId(12L);
+        img3.setIssueId(2L);
+        img3.setImageUrl("https://res.cloudinary.com/demo/image/upload/v1/issue2_a.jpg");
+
+        Page<Issue> page = new PageImpl<>(List.of(issue, issue2));
+        when(securityUtils.getCurrentUser()).thenReturn(user);
+        when(issueRepository.findAll(any(Specification.class), any(PageRequest.class))).thenReturn(page);
+        when(upvoteRepository.countUpvotesByIssueIds(List.of(1L, 2L))).thenReturn(Collections.emptyList());
+        when(commentRepository.countActiveCommentsByIssueIds(List.of(1L, 2L))).thenReturn(Collections.emptyList());
+        when(upvoteRepository.findUpvotedIssueIdsByUserAndIssueIds(user.getUserId(), List.of(1L, 2L)))
+                .thenReturn(Collections.emptyList());
+        when(issueImageService.getImagesForIssueIds(List.of(1L, 2L)))
+                .thenReturn(java.util.Map.of(
+                        1L, List.of(img1, img2),
+                        2L, List.of(img3)
+                ));
+
+        Page<IssueResponse> result = issueService.getIssues(
+                null, null, null, null, null, null, null, null, PageRequest.of(0, 15));
+
+        assertEquals(2, result.getContent().size());
+        assertEquals(2, result.getContent().get(0).getImages().size());
+        assertEquals("https://res.cloudinary.com/demo/image/upload/v1/issue1_a.jpg",
+                result.getContent().get(0).getImages().get(0).getImageUrl());
+        assertEquals("https://res.cloudinary.com/demo/image/upload/v1/issue1_b.jpg",
+                result.getContent().get(0).getImages().get(1).getImageUrl());
+        assertEquals(1, result.getContent().get(1).getImages().size());
+        assertEquals("https://res.cloudinary.com/demo/image/upload/v1/issue2_a.jpg",
+                result.getContent().get(1).getImages().get(0).getImageUrl());
     }
 }

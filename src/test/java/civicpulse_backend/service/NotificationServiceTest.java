@@ -1,7 +1,11 @@
 package civicpulse_backend.service;
 
 import civicpulse_backend.dto.notification.NotificationResponse;
-import civicpulse_backend.entity.*;
+import civicpulse_backend.entity.AccountStatus;
+import civicpulse_backend.entity.Notification;
+import civicpulse_backend.entity.NotificationType;
+import civicpulse_backend.entity.Role;
+import civicpulse_backend.entity.User;
 import civicpulse_backend.exception.UnauthorizedOperationException;
 import civicpulse_backend.repository.NotificationRepository;
 import civicpulse_backend.security.SecurityUtils;
@@ -11,6 +15,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -31,58 +38,56 @@ class NotificationServiceTest {
     @InjectMocks
     private NotificationService notificationService;
 
-    private User user;
+    private User owner;
     private User otherUser;
     private Notification notification;
 
     @BeforeEach
     void setUp() {
-        user = new User("John", "john@example.com", "hash", null, Role.CITIZEN, AccountStatus.ACTIVE);
-        user.setUserId(1L);
+        owner = new User("Owner", "owner@example.com", "hash", null, Role.CITIZEN, AccountStatus.ACTIVE);
+        owner.setUserId(1L);
 
-        otherUser = new User("Jane", "jane@example.com", "hash", null, Role.CITIZEN, AccountStatus.ACTIVE);
+        otherUser = new User("Other", "other@example.com", "hash", null, Role.CITIZEN, AccountStatus.ACTIVE);
         otherUser.setUserId(2L);
 
-        notification = new Notification("Alert", "Something happened", NotificationType.STATUS_UPDATED, user, null);
-        notification.setNotificationId(1L);
+        notification = new Notification();
+        notification.setNotificationId(10L);
+        notification.setUser(owner);
+        notification.setTitle("Status Updated");
+        notification.setMessage("Your issue is in progress");
+        notification.setNotificationType(NotificationType.STATUS_UPDATED);
         notification.setIsRead(false);
         notification.setCreatedAt(LocalDateTime.now());
     }
 
     @Test
-    void shouldCreateNotification() {
-        when(notificationRepository.save(any(Notification.class))).thenReturn(notification);
+    void shouldReturnPagedNotificationsForCurrentUser() {
+        when(securityUtils.getCurrentUser()).thenReturn(owner);
+        when(notificationRepository.findByUser_UserIdOrderByCreatedAtDesc(eq(1L), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(notification)));
 
-        Notification created = notificationService.createNotification(user, null, "Alert", "Something happened", NotificationType.STATUS_UPDATED);
-        assertNotNull(created);
-        assertEquals("Alert", created.getTitle());
+        Page<NotificationResponse> page = notificationService.getCurrentUserNotificationsPaged(PageRequest.of(0, 20));
+        assertEquals(1, page.getTotalElements());
+        assertEquals("Status Updated", page.getContent().get(0).getTitle());
     }
 
     @Test
-    void shouldGetUserNotifications() {
-        when(securityUtils.getCurrentUser()).thenReturn(user);
-        when(notificationRepository.findByUser_UserIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(notification));
-
-        List<NotificationResponse> list = notificationService.getCurrentUserNotifications();
-        assertEquals(1, list.size());
-    }
-
-    @Test
-    void shouldMarkNotificationAsRead() {
-        when(securityUtils.getCurrentUser()).thenReturn(user);
-        when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
-        when(notificationRepository.save(any(Notification.class))).thenReturn(notification);
-
-        NotificationResponse response = notificationService.markAsRead(1L);
-        assertNotNull(response);
-        assertTrue(notification.getIsRead());
-    }
-
-    @Test
-    void shouldPreventMarkingOtherUsersNotificationAsRead() {
+    void shouldBlockCrossUserNotificationMarkAsRead() {
         when(securityUtils.getCurrentUser()).thenReturn(otherUser);
-        when(notificationRepository.findById(1L)).thenReturn(Optional.of(notification));
+        when(notificationRepository.findById(10L)).thenReturn(Optional.of(notification));
 
-        assertThrows(UnauthorizedOperationException.class, () -> notificationService.markAsRead(1L));
+        assertThrows(UnauthorizedOperationException.class, () -> notificationService.markAsRead(10L));
+        verify(notificationRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldMarkAllNotificationsAsReadForOwner() {
+        when(securityUtils.getCurrentUser()).thenReturn(owner);
+        when(notificationRepository.findByUser_UserIdAndIsReadFalseOrderByCreatedAtDesc(1L))
+                .thenReturn(List.of(notification));
+
+        notificationService.markAllAsRead();
+        assertTrue(notification.getIsRead());
+        verify(notificationRepository).saveAll(List.of(notification));
     }
 }

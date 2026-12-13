@@ -30,6 +30,7 @@ public class JwtService {
         extraClaims.put("userId", user.getUserId());
         extraClaims.put("fullName", user.getFullName());
         extraClaims.put("role", user.getRole().name());
+        extraClaims.put("tokenVersion", user.getTokenVersion() != null ? user.getTokenVersion() : 0L);
         return generateToken(extraClaims, user.getEmail());
     }
 
@@ -55,6 +56,23 @@ public class JwtService {
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
         return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+    }
+
+    public boolean isTokenValid(String token, UserDetails userDetails, Long currentTokenVersion) {
+        if (!isTokenValid(token, userDetails)) {
+            return false;
+        }
+        Long tokenVer = extractTokenVersion(token);
+        long expectedVer = currentTokenVersion != null ? currentTokenVersion : 0L;
+        return tokenVer == expectedVer;
+    }
+
+    public Long extractTokenVersion(String token) {
+        Object raw = extractAllClaims(token).get("tokenVersion");
+        if (raw instanceof Number num) {
+            return num.longValue();
+        }
+        return 0L;
     }
 
     public boolean isTokenExpired(String token) {

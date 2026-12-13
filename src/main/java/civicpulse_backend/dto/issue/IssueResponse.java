@@ -1,10 +1,12 @@
 package civicpulse_backend.dto.issue;
 
+import civicpulse_backend.dto.image.ImageResponse;
 import civicpulse_backend.entity.Issue;
 import civicpulse_backend.entity.Severity;
 import civicpulse_backend.entity.Visibility;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public class IssueResponse {
 
@@ -23,6 +25,7 @@ public class IssueResponse {
     private Long userId;
     private String userFullName;
     private String userEmail;
+    private String userProfileImage;
 
     private Long categoryId;
     private String categoryName;
@@ -38,6 +41,8 @@ public class IssueResponse {
 
     private Long upvoteCount;
     private Long commentCount;
+    private Boolean hasUpvoted;
+    private List<ImageResponse> images;
 
     public IssueResponse() {
     }
@@ -47,6 +52,16 @@ public class IssueResponse {
     }
 
     public static IssueResponse fromEntity(Issue issue, Long upvoteCount, Long commentCount) {
+        return fromEntity(issue, upvoteCount, commentCount, false, List.of(), true);
+    }
+
+    public static IssueResponse fromEntity(
+            Issue issue,
+            Long upvoteCount,
+            Long commentCount,
+            Boolean hasUpvoted,
+            List<ImageResponse> images,
+            boolean includeUserEmail) {
         if (issue == null) return null;
         IssueResponse response = new IssueResponse();
         response.setIssueId(issue.getIssueId());
@@ -64,7 +79,8 @@ public class IssueResponse {
         if (issue.getUser() != null) {
             response.setUserId(issue.getUser().getUserId());
             response.setUserFullName(issue.getUser().getFullName());
-            response.setUserEmail(issue.getUser().getEmail());
+            response.setUserEmail(includeUserEmail ? issue.getUser().getEmail() : null);
+            response.setUserProfileImage(issue.getUser().getProfileImage());
         }
 
         if (issue.getCategory() != null) {
@@ -89,6 +105,8 @@ public class IssueResponse {
 
         response.setUpvoteCount(upvoteCount != null ? upvoteCount : 0L);
         response.setCommentCount(commentCount != null ? commentCount : 0L);
+        response.setHasUpvoted(Boolean.TRUE.equals(hasUpvoted));
+        response.setImages(images != null ? images : List.of());
 
         return response;
     }
@@ -285,5 +303,29 @@ public class IssueResponse {
 
     public void setCommentCount(Long commentCount) {
         this.commentCount = commentCount;
+    }
+
+    public String getUserProfileImage() {
+        return userProfileImage;
+    }
+
+    public void setUserProfileImage(String userProfileImage) {
+        this.userProfileImage = userProfileImage;
+    }
+
+    public Boolean getHasUpvoted() {
+        return hasUpvoted;
+    }
+
+    public void setHasUpvoted(Boolean hasUpvoted) {
+        this.hasUpvoted = hasUpvoted;
+    }
+
+    public List<ImageResponse> getImages() {
+        return images;
+    }
+
+    public void setImages(List<ImageResponse> images) {
+        this.images = images;
     }
 }

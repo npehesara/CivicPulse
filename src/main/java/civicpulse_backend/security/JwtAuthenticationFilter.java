@@ -1,9 +1,12 @@
 package civicpulse_backend.security;
 
+import civicpulse_backend.entity.User;
+import civicpulse_backend.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,10 +23,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
+    private final ObjectProvider<UserRepository> userRepositoryProvider;
 
-    public JwtAuthenticationFilter(JwtService jwtService, UserDetailsService userDetailsService) {
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            UserDetailsService userDetailsService,
+            ObjectProvider<UserRepository> userRepositoryProvider) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
+        this.userRepositoryProvider = userRepositoryProvider;
     }
 
     @Override
@@ -48,7 +56,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 UserDetails userDetails = this.userDetailsService.loadUserByUsername(userEmail);
 
-                if (jwtService.isTokenValid(jwt, userDetails)) {
+                UserRepository userRepo = userRepositoryProvider.getIfAvailable();
+                boolean valid;
+                if (userRepo != null) {
+                    Long currentTokenVersion = userRepo.findByEmail(userEmail)
+                            .map(User::getTokenVersion)
+                            .orElse(0L);
+                    valid = jwtService.isTokenValid(jwt, userDetails, currentTokenVersion);
+                } else {
+                    valid = jwtService.isTokenValid(jwt, userDetails);
+                }
+
+                if (valid) {
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails,
                             null,

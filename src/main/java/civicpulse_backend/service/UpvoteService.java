@@ -31,10 +31,18 @@ public class UpvoteService {
         this.securityUtils = securityUtils;
     }
 
-    @Transactional
-    public UpvoteResponse addUpvote(Long issueId) {
+    private Issue requireActiveIssue(Long issueId) {
         Issue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
+            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
+        }
+        return issue;
+    }
+
+    @Transactional
+    public UpvoteResponse addUpvote(Long issueId) {
+        Issue issue = requireActiveIssue(issueId);
 
         User currentUser = securityUtils.getCurrentUser();
 
@@ -55,9 +63,7 @@ public class UpvoteService {
 
     @Transactional
     public UpvoteResponse removeUpvote(Long issueId) {
-        if (!issueRepository.existsById(issueId)) {
-            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
-        }
+        requireActiveIssue(issueId);
 
         User currentUser = securityUtils.getCurrentUser();
         Upvote upvote = upvoteRepository.findByIssue_IssueIdAndUser_UserId(issueId, currentUser.getUserId())
@@ -71,18 +77,14 @@ public class UpvoteService {
 
     @Transactional(readOnly = true)
     public UpvoteCountResponse getUpvoteCount(Long issueId) {
-        if (!issueRepository.existsById(issueId)) {
-            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
-        }
+        requireActiveIssue(issueId);
         long count = upvoteRepository.countByIssue_IssueId(issueId);
         return new UpvoteCountResponse(issueId, count);
     }
 
     @Transactional(readOnly = true)
     public UpvoteStatusResponse getCurrentUserUpvoteStatus(Long issueId) {
-        if (!issueRepository.existsById(issueId)) {
-            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
-        }
+        requireActiveIssue(issueId);
         User currentUser = securityUtils.getCurrentUser();
         boolean hasUpvoted = upvoteRepository.existsByIssue_IssueIdAndUser_UserId(issueId, currentUser.getUserId());
         return new UpvoteStatusResponse(issueId, hasUpvoted);

@@ -12,10 +12,12 @@ import civicpulse_backend.repository.ConversationRepository;
 import civicpulse_backend.repository.MessageRepository;
 import civicpulse_backend.repository.UserRepository;
 import civicpulse_backend.security.SecurityUtils;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -68,6 +70,10 @@ public class MessageService {
         User recipient = userRepository.findById(request.getRecipientUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Recipient user not found with id: " + request.getRecipientUserId()));
 
+        if (recipient.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new IllegalArgumentException("Cannot start a conversation with an inactive account");
+        }
+
         Optional<Conversation> existing = conversationRepository.findDirectConversationBetween(currentUser.getUserId(), recipient.getUserId());
 
         Conversation conversation;
@@ -98,13 +104,30 @@ public class MessageService {
 
     @Transactional
     public List<MessageResponse> getConversationMessages(Long conversationId) {
+        return getConversationMessages(conversationId, null, null);
+    }
+
+    @Transactional
+    public List<MessageResponse> getConversationMessages(Long conversationId, Integer page, Integer size) {
         User currentUser = securityUtils.getCurrentUser();
 
         ConversationParticipant participant = participantRepository
                 .findByConversation_ConversationIdAndUser_UserId(conversationId, currentUser.getUserId())
                 .orElseThrow(() -> new UnauthorizedOperationException("You are not a participant in this conversation"));
 
-        List<Message> messages = messageRepository.findByConversation_ConversationIdOrderBySentAtAsc(conversationId);
+        List<Message> messages;
+        if (page != null && size != null) {
+            int safePage = Math.max(page, 0);
+            int safeSize = Math.min(Math.max(size, 1), 100);
+            List<Message> descPage = new java.util.ArrayList<>(
+                    messageRepository.findByConversation_ConversationIdOrderBySentAtDesc(
+                            conversationId, PageRequest.of(safePage, safeSize)).getContent()
+            );
+            Collections.reverse(descPage);
+            messages = descPage;
+        } else {
+            messages = messageRepository.findByConversation_ConversationIdOrderBySentAtAsc(conversationId);
+        }
 
         // Mark unread messages as read
         for (Message m : messages) {
@@ -125,6 +148,9 @@ public class MessageService {
     @Transactional
     public MessageResponse sendMessage(Long conversationId, SendMessageRequest request) {
         User currentUser = securityUtils.getCurrentUser();
+        if (currentUser.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new UnauthorizedOperationException("Inactive accounts cannot send messages");
+        }
 
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found with id: " + conversationId));
@@ -140,6 +166,10 @@ public class MessageService {
                 .filter(u -> !u.getUserId().equals(currentUser.getUserId()))
                 .findFirst()
                 .orElse(null);
+
+        if (recipient == null || recipient.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new IllegalArgumentException("Recipient account is unavailable or inactive");
+        }
 
         Message savedMessage = sendMessageInternal(conversation, currentUser, recipient, request.getContent().trim());
 

@@ -42,6 +42,10 @@ public class CommentService {
         Issue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
 
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
+            throw new ResourceNotFoundException("Issue not found with id: " + issueId);
+        }
+
         User currentUser = securityUtils.getCurrentUser();
 
         Comment comment = new Comment();
@@ -69,7 +73,9 @@ public class CommentService {
 
     @Transactional(readOnly = true)
     public List<CommentResponse> getCommentsForIssue(Long issueId) {
-        if (!issueRepository.existsById(issueId)) {
+        Issue issue = issueRepository.findById(issueId)
+                .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + issueId));
+        if (Boolean.TRUE.equals(issue.getIsDeleted())) {
             throw new ResourceNotFoundException("Issue not found with id: " + issueId);
         }
         return commentRepository.findByIssue_IssueIdAndIsDeletedFalseOrderByCreatedAtAsc(issueId).stream()

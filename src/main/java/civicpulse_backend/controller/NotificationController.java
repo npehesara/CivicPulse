@@ -2,6 +2,8 @@ package civicpulse_backend.controller;
 
 import civicpulse_backend.dto.notification.NotificationResponse;
 import civicpulse_backend.service.NotificationService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,6 +23,14 @@ public class NotificationController {
     public ResponseEntity<List<NotificationResponse>> getNotifications() {
         List<NotificationResponse> response = notificationService.getCurrentUserNotifications();
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/paged")
+    public ResponseEntity<Page<NotificationResponse>> getNotificationsPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        return ResponseEntity.ok(notificationService.getCurrentUserNotificationsPaged(PageRequest.of(Math.max(page, 0), safeSize)));
     }
 
     @GetMapping("/unread")

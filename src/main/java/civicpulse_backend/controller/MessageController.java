@@ -35,8 +35,11 @@ public class MessageController {
     }
 
     @GetMapping("/{conversationId}/messages")
-    public ResponseEntity<List<MessageResponse>> getConversationMessages(@PathVariable Long conversationId) {
-        List<MessageResponse> response = messageService.getConversationMessages(conversationId);
+    public ResponseEntity<List<MessageResponse>> getConversationMessages(
+            @PathVariable Long conversationId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        List<MessageResponse> response = messageService.getConversationMessages(conversationId, page, size);
         return ResponseEntity.ok(response);
     }
 
@@ -46,7 +49,7 @@ public class MessageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @PutMapping("/{conversationId}/read")
+    @RequestMapping(value = "/{conversationId}/read", method = {RequestMethod.PUT, RequestMethod.PATCH})
     public ResponseEntity<Void> markConversationAsRead(@PathVariable Long conversationId) {
         messageService.markConversationAsRead(conversationId);
         return ResponseEntity.noContent().build();
