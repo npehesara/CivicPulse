@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
@@ -519,12 +520,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
 
       final files = <http.MultipartFile>[];
+      final resolvedFilename = _selectedImageFilename ?? _selectedImage?.name ?? 'profile.jpg';
+      final lowerName = resolvedFilename.toLowerCase();
+      final MediaType resolvedMediaType;
+      if (lowerName.endsWith('.png')) {
+        resolvedMediaType = MediaType('image', 'png');
+      } else if (lowerName.endsWith('.webp')) {
+        resolvedMediaType = MediaType('image', 'webp');
+      } else {
+        resolvedMediaType = MediaType('image', 'jpeg');
+      }
+
       if (_selectedImageBytes != null) {
         files.add(
           http.MultipartFile.fromBytes(
             'profileImage',
             _selectedImageBytes!,
-            filename: _selectedImageFilename ?? _selectedImage?.name ?? 'profile.jpg',
+            filename: resolvedFilename,
+            contentType: resolvedMediaType,
           ),
         );
       } else if (!kIsWeb && _selectedImage != null) {
@@ -532,7 +545,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           await http.MultipartFile.fromPath(
             'profileImage',
             _selectedImage!.path,
-            filename: _selectedImageFilename ?? _selectedImage!.name,
+            filename: resolvedFilename,
+            contentType: resolvedMediaType,
           ),
         );
       }

@@ -106,5 +106,26 @@ void main() {
       expect(decodedResult, isNotNull);
       expect(decodedResult!.width, lessThanOrEqualTo(1600));
     });
+
+    test('Preserves WebP magic bytes and rejects disguised PDF renamed to .png', () async {
+      final webpBytes = Uint8List.fromList([
+        0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      ]);
+      final webpFile = File('${tempDir.path}/avatar.webp');
+      await webpFile.writeAsBytes(webpBytes);
+
+      final webpResult = await ImageUtils.processProfileImage(XFile(webpFile.path));
+      expect(webpResult.mimeType, 'image/webp');
+      expect(webpResult.filename, 'avatar.webp');
+
+      final pdfBytes = Uint8List.fromList('%PDF-1.4 fake image'.codeUnits);
+      final fakePng = File('${tempDir.path}/disguised.png');
+      await fakePng.writeAsBytes(pdfBytes);
+
+      expect(
+        () => ImageUtils.processProfileImage(XFile(fakePng.path)),
+        throwsA(isA<Exception>()),
+      );
+    });
   });
 }

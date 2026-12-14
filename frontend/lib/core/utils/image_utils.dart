@@ -74,15 +74,30 @@ class ImageUtils {
     String baseName = dotIndex != -1 ? rawName.substring(0, dotIndex) : rawName;
     if (baseName.isEmpty) baseName = defaultBaseName;
 
-    // Verify format by magic bytes if present
+    // Verify format by magic bytes (JPEG, PNG, WebP)
+    String? detectedExt;
     if (rawBytes.length >= 4 &&
         rawBytes[0] == 0x89 &&
         rawBytes[1] == 0x50 &&
         rawBytes[2] == 0x4E &&
         rawBytes[3] == 0x47) {
-      ext = 'png';
+      detectedExt = 'png';
     } else if (rawBytes.length >= 2 && rawBytes[0] == 0xFF && rawBytes[1] == 0xD8) {
-      ext = 'jpg';
+      detectedExt = 'jpg';
+    } else if (rawBytes.length >= 12 &&
+        rawBytes[0] == 0x52 &&
+        rawBytes[1] == 0x49 &&
+        rawBytes[2] == 0x46 &&
+        rawBytes[3] == 0x46 &&
+        rawBytes[8] == 0x57 &&
+        rawBytes[9] == 0x45 &&
+        rawBytes[10] == 0x42 &&
+        rawBytes[11] == 0x50) {
+      detectedExt = 'webp';
+    }
+
+    if (detectedExt != null) {
+      ext = detectedExt;
     }
 
     // Normalize MIME type and filename
@@ -102,8 +117,8 @@ class ImageUtils {
         break;
     }
 
-    // If already safely below maxSizeBytes, preserve original bytes and format
-    if (rawBytes.length <= maxSizeBytes) {
+    // If already a valid JPEG/PNG/WebP and safely below maxSizeBytes, preserve original bytes and format
+    if (detectedExt != null && rawBytes.length <= maxSizeBytes) {
       final safeFilename = '$baseName.$ext';
       return ProcessedImageResult(
         bytes: rawBytes,
@@ -113,11 +128,11 @@ class ImageUtils {
       );
     }
 
-    // Image exceeds 3 MB client limit: decode, resize, and compress as JPEG
+    // Otherwise decode (validates real image data; rejects disguised PDFs/non-images) and re-encode as JPEG
     try {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
-        throw Exception('Could not decode image format. Please select a valid photo.');
+        throw Exception('Profile image must be JPEG, PNG, or WebP.');
       }
 
       // Automatically correct orientation from EXIF
