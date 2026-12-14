@@ -56,10 +56,52 @@ public class CloudinaryService {
     }
 
     /**
-     * Uploads a user profile image (max 5 MB) to Cloudinary folder "civicpulse/profiles".
+     * Uploads a user profile image (max 5 MB, JPEG/PNG/WebP with magic-byte verification)
+     * to Cloudinary folder "civicpulse/profiles".
      */
     public CloudinaryUploadResult uploadProfileImage(MultipartFile file) {
+        validateImageFile(file, MAX_PROFILE_IMAGE_SIZE, ALLOWED_RESOLUTION_CONTENT_TYPES);
+        try {
+            if (detectImageMimeTypeFromMagicBytes(file.getBytes()) == null) {
+                throw new ImageUploadException("Profile image must be a valid JPEG, PNG, or WebP file.");
+            }
+        } catch (IOException e) {
+            throw new ImageUploadException("Failed to read uploaded profile image.", e);
+        }
         return uploadImage(file, FOLDER_PROFILES, MAX_PROFILE_IMAGE_SIZE);
+    }
+
+    /**
+     * Inspects actual file header bytes (magic numbers) to verify JPEG, PNG, or WebP content.
+     */
+    public static String detectImageMimeTypeFromMagicBytes(byte[] bytes) {
+        if (bytes == null || bytes.length < 4) {
+            return null;
+        }
+        // PNG: 89 50 4E 47
+        if ((bytes[0] & 0xFF) == 0x89
+                && (bytes[1] & 0xFF) == 0x50
+                && (bytes[2] & 0xFF) == 0x4E
+                && (bytes[3] & 0xFF) == 0x47) {
+            return "image/png";
+        }
+        // JPEG: FF D8
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8) {
+            return "image/jpeg";
+        }
+        // WebP: RIFF....WEBP
+        if (bytes.length >= 12
+                && (bytes[0] & 0xFF) == 0x52
+                && (bytes[1] & 0xFF) == 0x49
+                && (bytes[2] & 0xFF) == 0x46
+                && (bytes[3] & 0xFF) == 0x46
+                && (bytes[8] & 0xFF) == 0x57
+                && (bytes[9] & 0xFF) == 0x45
+                && (bytes[10] & 0xFF) == 0x42
+                && (bytes[11] & 0xFF) == 0x50) {
+            return "image/webp";
+        }
+        return null;
     }
 
     /**

@@ -67,7 +67,8 @@ class PendingRegistrationServiceTest {
         when(authService.register(any(RegisterRequest.class), any()))
                 .thenReturn(new AuthResponse("jwt-123", "User registered successfully", userResponse));
 
-        MockMultipartFile image = new MockMultipartFile("profileImage", "avatar.jpg", "image/jpeg", "img".getBytes());
+        byte[] jpegHeader = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
+        MockMultipartFile image = new MockMultipartFile("profileImage", "avatar.jpg", "image/jpeg", jpegHeader);
         String ticket = pendingRegistrationService.createPendingRegistration(validRequest(), image);
 
         assertNotNull(ticket);
@@ -250,5 +251,22 @@ class PendingRegistrationServiceTest {
         assertInstanceOf(DuplicateEmailException.class, err);
         verify(authService, times(1)).register(any(RegisterRequest.class), any());
         executor.shutdown();
+    }
+
+    @Test
+    void shouldAcceptValidPngWithOctetStreamContentTypeAndRejectDisguisedPdf() {
+        when(userRepository.existsByEmail("jane@example.com")).thenReturn(false);
+        when(territoryRepository.existsById(7L)).thenReturn(true);
+
+        byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        MockMultipartFile pngOctet = new MockMultipartFile(
+                "profileImage", "photo.png", "application/octet-stream", pngHeader);
+        assertNotNull(pendingRegistrationService.createPendingRegistration(validRequest(), pngOctet));
+
+        byte[] pdfBytes = "%PDF-1.4 disguised".getBytes();
+        MockMultipartFile fakePng = new MockMultipartFile(
+                "profileImage", "fake.png", "image/png", pdfBytes);
+        assertThrows(IllegalArgumentException.class, () ->
+                pendingRegistrationService.createPendingRegistration(validRequest(), fakePng));
     }
 }

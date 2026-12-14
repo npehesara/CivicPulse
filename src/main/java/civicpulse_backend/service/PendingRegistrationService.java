@@ -116,14 +116,23 @@ public class PendingRegistrationService {
             if (profileImage.getSize() > MAX_PROFILE_IMAGE_BYTES) {
                 throw new IllegalArgumentException("Profile image must not exceed 5 MB");
             }
-            String contentType = profileImage.getContentType();
-            if (contentType == null || !ALLOWED_IMAGE_TYPES.contains(contentType.toLowerCase())) {
-                throw new IllegalArgumentException("Profile image must be JPEG, PNG, or WebP");
-            }
             try {
                 imageBytes = profileImage.getBytes();
+                String detectedMime = CloudinaryService.detectImageMimeTypeFromMagicBytes(imageBytes);
+                if (detectedMime == null) {
+                    throw new IllegalArgumentException("Profile image must be JPEG, PNG, or WebP");
+                }
+                String contentType = profileImage.getContentType();
+                String normalizedCt = contentType != null ? contentType.toLowerCase().trim() : "";
+                boolean isAllowedOrOctetStream = normalizedCt.isEmpty()
+                        || "application/octet-stream".equals(normalizedCt)
+                        || "binary/octet-stream".equals(normalizedCt)
+                        || ALLOWED_IMAGE_TYPES.contains(normalizedCt);
+                if (!isAllowedOrOctetStream) {
+                    throw new IllegalArgumentException("Profile image must be JPEG, PNG, or WebP");
+                }
                 imageFilename = profileImage.getOriginalFilename();
-                imageContentType = contentType;
+                imageContentType = detectedMime;
             } catch (IOException ex) {
                 throw new IllegalArgumentException("Unable to read uploaded profile image");
             }

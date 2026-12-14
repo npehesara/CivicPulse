@@ -93,11 +93,13 @@ class CloudinaryServiceTest {
         );
         when(uploader.upload(any(byte[].class), any(Map.class))).thenReturn(mockResponse);
 
-        MockMultipartFile jpgFile = new MockMultipartFile("file", "my_photo.jpg", "application/octet-stream", "valid jpg bytes".getBytes());
+        byte[] jpgHeader = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
+        MockMultipartFile jpgFile = new MockMultipartFile("file", "my_photo.jpg", "application/octet-stream", jpgHeader);
         CloudinaryUploadResult resultJpg = cloudinaryService.uploadProfileImage(jpgFile);
         assertNotNull(resultJpg);
 
-        MockMultipartFile pngFile = new MockMultipartFile("file", "avatar.png", "application/octet-stream", "valid png bytes".getBytes());
+        byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        MockMultipartFile pngFile = new MockMultipartFile("file", "avatar.png", "application/octet-stream", pngHeader);
         CloudinaryUploadResult resultPng = cloudinaryService.uploadProfileImage(pngFile);
         assertNotNull(resultPng);
     }
@@ -202,5 +204,36 @@ class CloudinaryServiceTest {
         byte[] sixMb = new byte[6 * 1024 * 1024];
         MockMultipartFile largePng = new MockMultipartFile("images", "big.png", "image/png", sixMb);
         assertThrows(ImageUploadException.class, () -> cloudinaryService.uploadResolutionImage(largePng));
+    }
+
+    @Test
+    void shouldAcceptValidPngJpegWebpProfileImagesAndRejectDisguisedPdf() throws IOException {
+        when(cloudinary.uploader()).thenReturn(uploader);
+        when(uploader.upload(any(byte[].class), any(Map.class))).thenReturn(Map.of(
+                "secure_url", "https://res.cloudinary.com/demo/image/upload/civicpulse/profiles/p1.png",
+                "public_id", "civicpulse/profiles/p1",
+                "format", "png",
+                "bytes", 8
+        ));
+
+        byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        MockMultipartFile png = new MockMultipartFile("profileImage", "p.png", "application/octet-stream", pngHeader);
+        assertNotNull(cloudinaryService.uploadProfileImage(png));
+
+        byte[] jpegHeader = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
+        MockMultipartFile jpg = new MockMultipartFile("profileImage", "p.jpg", "image/jpeg", jpegHeader);
+        assertNotNull(cloudinaryService.uploadProfileImage(jpg));
+
+        byte[] webpHeader = new byte[]{0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50};
+        MockMultipartFile webp = new MockMultipartFile("profileImage", "p.webp", "image/webp", webpHeader);
+        assertNotNull(cloudinaryService.uploadProfileImage(webp));
+
+        byte[] pdfBytes = "%PDF-1.4 fake".getBytes();
+        MockMultipartFile fakePng = new MockMultipartFile("profileImage", "fake.png", "image/png", pdfBytes);
+        assertThrows(ImageUploadException.class, () -> cloudinaryService.uploadProfileImage(fakePng));
+
+        byte[] gifBytes = "GIF89a".getBytes();
+        MockMultipartFile gif = new MockMultipartFile("profileImage", "anim.gif", "image/gif", gifBytes);
+        assertThrows(ImageUploadException.class, () -> cloudinaryService.uploadProfileImage(gif));
     }
 }
