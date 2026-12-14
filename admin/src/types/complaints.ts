@@ -59,6 +59,7 @@ export interface TerritoryOption {
   territoryType: string | null;
   parentTerritoryId: number | null;
   parentTerritoryName: string | null;
+  isActive?: boolean;
 }
 
 export interface ModerationInfo {
